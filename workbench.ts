@@ -3982,11 +3982,11 @@ let shellRunId: string | undefined;
 const SHELL_HINTS: Record<string, { placeholder: string; hint: string }> = {
   argv: {
     placeholder: "git status --short",
-    hint: "Argv execution, no shell: quotes group words; ; | && $(...) * are literal argument text. Output and time are capped; Cancel kills the process tree.",
+    hint: "Argv execution on akho-backend, no shell: quotes group words; ; | && $(...) * are literal argument text. Output and time are capped by the backend; Cancel kills the run.",
   },
   "raw-shell": {
     placeholder: "npm test 2>&1 | tail -20",
-    hint: "Raw shell: full shell syntax with your privileges. The main process asks for explicit confirmation of the exact command on every run — never auto-approved, never remembered.",
+    hint: "Raw shell is deferred by akho-backend (501): it needs per-run native confirmation the HTTP API does not have. Nothing runs in this mode; use Argv.",
   },
 };
 
@@ -4218,9 +4218,7 @@ function wireShellPanel() {
     }
     runButton.disabled = true;
     status.textContent =
-      mode.value === "raw-shell"
-        ? "Waiting for confirmation in the main process…"
-        : "Running…";
+      mode.value === "raw-shell" ? "Checking backend capability…" : "Running…";
     output.textContent = "";
     try {
       const outcome = await request();

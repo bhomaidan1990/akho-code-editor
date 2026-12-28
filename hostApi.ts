@@ -529,7 +529,12 @@ export function createHostApi(): HostApi {
     }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(body.error ?? `backend ${response.status}`);
+      const detail = body.error ?? `backend ${response.status}`;
+      throw new Error(
+        body.capability
+          ? `${body.capability} deferred (501): ${detail}`
+          : detail,
+      );
     }
     return body;
   }
@@ -664,6 +669,19 @@ export function createHostApi(): HostApi {
       : plain.replace(/^\.\//, "");
   }
 
+  let capsPromise: Promise<any> | undefined;
+  function capabilities(): Promise<any> {
+    capsPromise ??= api("/api/capabilities").catch(() => null);
+    return capsPromise;
+  }
+
+  async function workspaceId(): Promise<string> {
+    if (!activeId || !workspaces.length)
+      await loadWorkspaces().catch(() => undefined);
+    if (!activeId) throw new Error("no workspace selected");
+    return activeId;
+  }
+
   const host: HostApi = {
     platform: "web",
     async info() {
@@ -710,17 +728,21 @@ export function createHostApi(): HostApi {
       );
       return body.content ?? "";
     },
-    async readImage() {
-      return unavailable(
-        "image preview",
-        "the file endpoint returns text only, no binary read",
+    async readImage(path) {
+      const body = await api(
+        `/api/workspaces/${await workspaceId()}/binary?path=${encodeURIComponent(filePath(path))}`,
       );
+      return {
+        dataUrl: `data:${body.contentType};base64,${body.base64}`,
+        size: body.size ?? 0,
+      };
     },
-    async readPdf() {
-      return unavailable(
-        "pdf preview",
-        "the file endpoint returns text only, no binary read",
+    async readPdf(path) {
+      const body = await api(
+        `/api/workspaces/${await workspaceId()}/binary?path=${encodeURIComponent(filePath(path))}`,
       );
+      const binary = atob(body.base64 ?? "");
+      return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
     },
     async write(path, content) {
       await api(
@@ -732,11 +754,22 @@ export function createHostApi(): HostApi {
     async createFile(path, content) {
       await host.write(path, content);
     },
-    async renameFile() {
-      return unavailable("rename file", "no rename or delete file route");
+    async renameFile(oldPath, newPath) {
+      await api(
+        `/api/workspaces/${await workspaceId()}/file?path=${encodeURIComponent(filePath(oldPath))}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ newPath: filePath(newPath) }),
+        },
+      );
+      handlers.filesChanged.forEach((h) => h("."));
     },
-    async deleteFile() {
-      return unavailable("delete file", "no rename or delete file route");
+    async deleteFile(path) {
+      await api(
+        `/api/workspaces/${await workspaceId()}/file?path=${encodeURIComponent(filePath(path))}`,
+        { method: "DELETE" },
+      );
+      handlers.filesChanged.forEach((h) => h("."));
     },
     async complete(_projectId, input) {
       return new Promise((resolve) => {
@@ -891,7 +924,12 @@ export function createHostApi(): HostApi {
     },
     async saveProvider(input: any) {
       if (input?.ssh) {
-        return unavailable("ssh provider", "no SSH tunnel service route");
+        const caps = await capabilities();
+        return unavailable(
+          "ssh provider",
+          caps?.ssh?.reason ??
+            "SSH tunnels stay host-side; the backend holds no user SSH keys",
+        );
       }
       if (input?.apiKey) {
         throw new Error(
@@ -984,8 +1022,12 @@ export function createHostApi(): HostApi {
             detail: result?.error?.message ?? "provider test failed",
           };
     },
-    async setSshConnected() {
-      return unavailable("ssh tunnel", "no SSH tunnel service route");
+    async setSshConnected(_id, connected) {
+      if (!connected) {
+        const status = await api("/api/ssh/status").catch(() => null);
+        if (status && status.capability === false) return;
+      }
+      await api("/api/ssh/connect", { method: "POST", body: "{}" });
     },
     onSshStatus(handler) {
       handlers.sshStatus.push(handler);
@@ -1009,17 +1051,66 @@ export function createHostApi(): HostApi {
         "no secret store route in akho-backend",
       );
     },
-    async git() {
-      return unavailable("git panel", "no git service route");
+    async git(request) {
+      const caps = await capabilities();
+      if (caps?.git?.deferred?.includes(request.action)) {
+        return {
+          ok: false,
+          message: `git ${request.action} deferred (501): ${caps.git.reason}`,
+        };
+      }
+      try {
+        return await api(`/api/workspaces/${await workspaceId()}/git`, {
+          method: "POST",
+          body: JSON.stringify(request),
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes("deferred (501)")) {
+          return { ok: false, message };
+        }
+        throw error;
+      }
     },
-    async shellRunArgv() {
-      return unavailable("shell panel", "no shell execution route");
+    async shellRunArgv(request) {
+      const id = await workspaceId();
+      const started = await api(`/api/workspaces/${id}/shell/argv`, {
+        method: "POST",
+        body: JSON.stringify(request),
+      });
+      const runId = String(started.runId ?? "");
+      handlers.shellStarted.forEach((h) => h({ runId, kind: "argv" }));
+      for (;;) {
+        const poll = await api(
+          `/api/workspaces/${id}/shell/${encodeURIComponent(runId)}`,
+        );
+        if (poll.done) {
+          return poll.ok
+            ? { runId, kind: "argv", ...poll.outcome }
+            : { runId, kind: "argv", error: poll.error ?? "shell run failed" };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
     },
-    async shellRunRawShell() {
-      return unavailable("shell panel", "no shell execution route");
+    async shellRunRawShell(request) {
+      const caps = await capabilities();
+      if (caps && caps.shell?.rawShell === false) {
+        throw new Error(
+          `shell.raw deferred (501): ${caps.shell.reason} Nothing was run.`,
+        );
+      }
+      await api(`/api/workspaces/${await workspaceId()}/shell/raw`, {
+        method: "POST",
+        body: JSON.stringify(request),
+      });
+      throw new Error("shell.raw: backend accepted raw shell unexpectedly");
     },
-    async shellCancel() {
-      return false;
+    async shellCancel(runId) {
+      const body = await api(
+        `/api/workspaces/${await workspaceId()}/shell/cancel`,
+        { method: "POST", body: JSON.stringify({ runId }) },
+      ).catch(() => null);
+      return Boolean(body?.cancelled);
     },
     onShellStarted(handler) {
       handlers.shellStarted.push(handler);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 const sent: any[] = [];
+const fetchCalls: any[] = [];
 const replaced: string[] = [];
 let responder: (msg: any) => unknown = () => undefined;
 
@@ -68,13 +69,118 @@ Object.assign(globalThis, {
     getElementById: () => null,
     body: { classList: { toggle() {} } },
   },
-  fetch: async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
+  fetch: async (url: string, init: any = {}) => {
+    const path = String(url);
+    fetchCalls.push({ path, method: init.method ?? "GET", body: init.body });
+    const reply = (status: number, body: unknown) => ({
+      ok: status < 300,
+      status,
+      json: async () => body,
+    });
+    if (path.endsWith("/api/capabilities")) {
+      return reply(200, {
+        fileRename: true,
+        fileDelete: true,
+        fileBinary: ["png", "jpg", "jpeg", "gif", "webp", "pdf"],
+        git: {
+          actions: [
+            "state",
+            "diff",
+            "commitDiff",
+            "stage",
+            "unstage",
+            "stageHunk",
+            "unstageHunk",
+            "commit",
+            "switchBranch",
+          ],
+          deferred: [
+            "discard",
+            "deleteUntracked",
+            "discardHunk",
+            "fetch",
+            "pull",
+            "push",
+            "stashPush",
+            "stashApply",
+            "stashPop",
+            "stashDrop",
+          ],
+          reason:
+            "Destructive and network git actions need a native confirmation and credential channel the HTTP API does not have.",
+        },
+        shell: {
+          argv: true,
+          rawShell: false,
+          cancel: true,
+          reason:
+            "Raw shell and destructive argv need per-run native confirmation; the HTTP API has no such channel.",
+        },
+        ssh: {
+          status: false,
+          connect: false,
+          reason:
+            "SSH tunnels stay host-side; the backend container holds no user SSH keys or agent.",
+        },
+      });
+    }
+    if (path.endsWith("/api/ssh/status")) {
+      return reply(200, {
+        capability: false,
+        state: "disconnected",
+        detail: "host-side",
+      });
+    }
+    if (path.endsWith("/api/ssh/connect")) {
+      return reply(501, {
+        ok: false,
+        error: "SSH tunnels stay host-side",
+        capability: "ssh.connect",
+      });
+    }
+    if (path.includes("/binary?path=")) {
+      const isPdf = path.includes(".pdf");
+      return reply(200, {
+        contentType: isPdf ? "application/pdf" : "image/png",
+        size: 4,
+        base64: Buffer.from(isPdf ? "%PDF" : [0x89, 0x50, 0x4e, 0x47]).toString(
+          "base64",
+        ),
+      });
+    }
+    if (path.endsWith("/git")) {
+      const body = JSON.parse(init.body);
+      if (body.action === "push")
+        return reply(501, {
+          ok: false,
+          error: "deferred",
+          capability: "git.push",
+        });
+      return reply(200, {
+        ok: true,
+        state: { isRepo: true, branch: "work", files: [] },
+      });
+    }
+    if (path.endsWith("/shell/argv"))
+      return reply(202, { runId: "run1", kind: "argv" });
+    if (path.endsWith("/shell/cancel")) return reply(200, { cancelled: true });
+    if (path.includes("/shell/run1")) {
+      return reply(200, {
+        done: true,
+        ok: true,
+        outcome: {
+          exitCode: 0,
+          stdout: "shell-ok\n",
+          stderr: "",
+          durationMs: 5,
+        },
+      });
+    }
+    if (path.includes("/file?path=")) return reply(200, { ok: true });
+    return reply(200, {
       workspaces: [{ id: "ws1", path: "/workspace", name: "workspace" }],
-    }),
-  }),
+    });
+  },
 });
 
 const { createHostApi } = await import("./hostApi.ts");
@@ -156,22 +262,68 @@ test("saveProvider without key adds custom provider model", async () => {
   assert.equal(add.data.model, "m1");
 });
 
-test("unbacked panels fail honestly, never fake success", async () => {
+test("rename and delete wire to PATCH and DELETE file", async () => {
+  fetchCalls.length = 0;
   const host = createHostApi();
-  await assert.rejects(host.git({ action: "state" }), /git.*no endpoint/i);
-  await assert.rejects(
-    host.shellRunArgv({ argv: ["ls"] }),
-    /shell.*no endpoint/i,
+  await host.renameFile("a b.txt", "c.txt");
+  await host.deleteFile("c.txt");
+  const patch = fetchCalls.find((c) => c.method === "PATCH");
+  assert.match(patch.path, /\/api\/workspaces\/ws1\/file\?path=a%20b\.txt$/);
+  assert.deepEqual(JSON.parse(patch.body), { newPath: "c.txt" });
+  const del = fetchCalls.find((c) => c.method === "DELETE");
+  assert.match(del.path, /file\?path=c\.txt$/);
+});
+
+test("image and pdf wire to binary endpoint", async () => {
+  const host = createHostApi();
+  const image = await host.readImage("img.png");
+  assert.match(image.dataUrl, /^data:image\/png;base64,/);
+  assert.equal(image.size, 4);
+  const pdf = await host.readPdf("doc.pdf");
+  assert.equal(new TextDecoder().decode(pdf), "%PDF");
+});
+
+test("git local actions wire, deferred actions return 501 reason without calling git", async () => {
+  fetchCalls.length = 0;
+  const host = createHostApi();
+  const state = await host.git({ action: "state" });
+  assert.equal(state.ok, true);
+  assert.equal(state.state?.branch, "work");
+  const before = fetchCalls.filter((c) => c.path.endsWith("/git")).length;
+  const pushed = await host.git({ action: "push" });
+  assert.equal(pushed.ok, false);
+  assert.match(pushed.message ?? "", /git push deferred \(501\)/);
+  assert.equal(
+    fetchCalls.filter((c) => c.path.endsWith("/git")).length,
+    before,
   );
+});
+
+test("shell argv wires start poll cancel, raw shell is deferred 501", async () => {
+  const host = createHostApi();
+  const started: string[] = [];
+  host.onShellStarted(({ runId }) => started.push(runId));
+  const outcome = await host.shellRunArgv({
+    executable: "node",
+    args: ["-e", "1"],
+  });
+  assert.deepEqual(started, ["run1"]);
+  assert.equal(outcome.exitCode, 0);
+  assert.match(outcome.stdout ?? "", /shell-ok/);
+  assert.equal(await host.shellCancel("run1"), true);
   await assert.rejects(
     host.shellRunRawShell({ command: "ls" }),
-    /shell.*no endpoint/i,
+    /shell\.raw deferred \(501\).*Nothing was run/,
   );
-  await assert.rejects(host.renameFile("a", "b"), /rename.*no endpoint/i);
-  await assert.rejects(host.deleteFile("a"), /delete.*no endpoint/i);
-  await assert.rejects(host.readImage("a.png"), /image.*no endpoint/i);
-  await assert.rejects(host.readPdf("a.pdf"), /pdf.*no endpoint/i);
-  await assert.rejects(host.setSshConnected("x", true), /ssh.*no endpoint/i);
+});
+
+test("ssh connect is deferred 501, disconnect is a no-op status check", async () => {
+  const host = createHostApi();
+  await assert.rejects(
+    host.setSshConnected("x", true),
+    /ssh\.connect deferred \(501\).*host-side/,
+  );
+  await host.setSshConnected("x", false);
   await assert.rejects(
     host.saveProvider({
       provider: "ollama",
@@ -179,6 +331,6 @@ test("unbacked panels fail honestly, never fake success", async () => {
       models: [],
       ssh: { mode: "existing", localPort: 11435 },
     }),
-    /ssh.*no endpoint/i,
+    /ssh provider.*host-side/i,
   );
 });
