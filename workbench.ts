@@ -1592,11 +1592,19 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
     let pdfData: Uint8Array | undefined;
     let content: string;
     const binary = !pending && BINARY_EXTENSIONS.has(ext);
-    if (!pending && IMAGE_EXTENSIONS.has(ext)) {
-      imageDataUrl = (await desktop.readImage(relative)).dataUrl;
-      content = "";
-    } else if (!pending && ext === "pdf") {
-      pdfData = await desktop.readPdf(relative);
+    if (!pending && (IMAGE_EXTENSIONS.has(ext) || ext === "pdf")) {
+      try {
+        if (ext === "pdf") {
+          pdfData = await desktop.readPdf(relative);
+        } else {
+          imageDataUrl = (await desktop.readImage(relative)).dataUrl;
+        }
+      } catch (error) {
+        noticeGentle(
+          error instanceof Error ? error.message : "Could not open file.",
+        );
+        return;
+      }
       content = "";
     } else if (binary) {
       content = relative + " is a binary file and cannot be shown as text.";
@@ -4236,6 +4244,9 @@ function wireShellPanel() {
           .filter(Boolean)
           .join("\n");
       }
+    } catch (error) {
+      status.textContent =
+        error instanceof Error ? error.message : String(error);
     } finally {
       shellRunId = undefined;
       runButton.disabled = false;

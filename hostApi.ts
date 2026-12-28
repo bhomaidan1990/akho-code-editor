@@ -379,15 +379,29 @@ function configValue(key: string): string {
   const params = new URLSearchParams(location.search);
   const fromUrl = params.get(key);
   if (fromUrl) {
-    localStorage.setItem(`akho.${key}`, fromUrl);
+    // A token in the URL is used in memory for this page load only:
+    // never persisted, and stripped from the address bar below.
+    if (key !== "token") localStorage.setItem(`akho.${key}`, fromUrl);
     return fromUrl;
   }
+  if (key === "token") return sessionStorage.getItem("akho.token") ?? "";
   return localStorage.getItem(`akho.${key}`) ?? "";
 }
 
 export function createHostApi(): HostApi {
   const backendUrl = configValue("backend").replace(/\/$/, "");
   let token = configValue("token");
+  localStorage.removeItem("akho.token");
+  if (new URLSearchParams(location.search).has("token")) {
+    const params = new URLSearchParams(location.search);
+    params.delete("token");
+    const query = params.toString();
+    history.replaceState(
+      null,
+      "",
+      location.pathname + (query ? `?${query}` : ""),
+    );
+  }
   let workspaces: ProjectInfo[] = [];
   let activeId: string | null = localStorage.getItem("akho.activeWorkspace");
   const closed = new Set<string>();
@@ -409,12 +423,91 @@ export function createHostApi(): HostApi {
   };
   let socket: WebSocket | undefined;
   let socketWorkspace = "";
-  const pending = new Map<string, (data: unknown) => void>();
+  const pending = new Map<
+    string,
+    { resolve: (data: any) => void; reject: (error: Error) => void }
+  >();
 
-  function unavailable(name: string): never {
+  function unavailable(name: string, detail: string): never {
     throw new Error(
-      `${name} is not available yet: akho-backend has no endpoint for it`,
+      `${name}: akho-backend has no endpoint for this yet (${detail}). ` +
+        "Nothing was changed.",
     );
+  }
+
+  async function requestEnvelope(
+    messageType: string,
+    data: unknown,
+    timeoutMs = 15000,
+  ): Promise<any> {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      await loadWorkspaces().catch(() => undefined);
+    }
+    const deadline = Date.now() + 5000;
+    while (
+      (!socket || socket.readyState !== WebSocket.OPEN) &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      throw new Error("akho-backend WebSocket is not connected");
+    }
+    return new Promise((resolve, reject) => {
+      const messageId = crypto.randomUUID();
+      const timer = setTimeout(() => {
+        pending.delete(messageId);
+        reject(new Error(`akho-backend did not answer ${messageType}`));
+      }, timeoutMs);
+      pending.set(messageId, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      if (!sendEnvelope(messageType, data, messageId)) {
+        clearTimeout(timer);
+        pending.delete(messageId);
+        reject(new Error("akho-backend WebSocket is not connected"));
+      }
+    });
+  }
+
+  interface CustomProviderModel {
+    name: string;
+    model: string;
+    apiBase: string;
+    hasKey: boolean;
+    contextLength?: number;
+  }
+
+  function providerId(entry: CustomProviderModel): string {
+    return JSON.stringify({
+      name: entry.name,
+      model: entry.model,
+      apiBase: entry.apiBase,
+    });
+  }
+
+  function parseProviderId(id: string): CustomProviderModel {
+    try {
+      const parsed = JSON.parse(id);
+      if (parsed?.name && parsed?.model && parsed?.apiBase) return parsed;
+    } catch {}
+    throw new Error("unknown provider entry; reopen Settings and retry");
+  }
+
+  function ollamaBase(url: string): string {
+    const trimmed = url.trim().replace(/\/+$/, "");
+    return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+  }
+
+  function storedOllamaUrl(): string {
+    return localStorage.getItem("akho.ollamaUrl") ?? "http://127.0.0.1:11434";
   }
 
   async function api(path: string, init: RequestInit = {}): Promise<any> {
@@ -430,7 +523,7 @@ export function createHostApi(): HostApi {
       const entered = window.prompt("Akho backend token");
       if (entered) {
         token = entered;
-        localStorage.setItem("akho.token", entered);
+        sessionStorage.setItem("akho.token", entered);
         return api(path, init);
       }
     }
@@ -488,10 +581,19 @@ export function createHostApi(): HostApi {
       } catch {
         return;
       }
-      const resolve = pending.get(msg.messageId);
-      if (resolve) {
+      const waiter = pending.get(msg.messageId);
+      if (waiter) {
         pending.delete(msg.messageId);
-        resolve(msg.data);
+        const data = msg.data;
+        if (data && typeof data === "object" && "status" in data) {
+          if (data.status === "error") {
+            waiter.reject(new Error(data.error ?? "backend error"));
+          } else {
+            waiter.resolve(data.content ?? data);
+          }
+        } else {
+          waiter.resolve(data);
+        }
         return;
       }
       switch (msg.messageType) {
@@ -528,6 +630,10 @@ export function createHostApi(): HostApi {
     };
     socket.onclose = () => {
       if (socketWorkspace === activeId) socketWorkspace = "";
+      for (const waiter of pending.values()) {
+        waiter.reject(new Error("akho-backend WebSocket closed"));
+      }
+      pending.clear();
     };
   }
 
@@ -605,10 +711,16 @@ export function createHostApi(): HostApi {
       return body.content ?? "";
     },
     async readImage() {
-      return unavailable("readImage");
+      return unavailable(
+        "image preview",
+        "the file endpoint returns text only, no binary read",
+      );
     },
     async readPdf() {
-      return unavailable("readPdf");
+      return unavailable(
+        "pdf preview",
+        "the file endpoint returns text only, no binary read",
+      );
     },
     async write(path, content) {
       await api(
@@ -621,10 +733,10 @@ export function createHostApi(): HostApi {
       await host.write(path, content);
     },
     async renameFile() {
-      return unavailable("renameFile");
+      return unavailable("rename file", "no rename or delete file route");
     },
     async deleteFile() {
-      return unavailable("deleteFile");
+      return unavailable("delete file", "no rename or delete file route");
     },
     async complete(_projectId, input) {
       return new Promise((resolve) => {
@@ -633,9 +745,15 @@ export function createHostApi(): HostApi {
           pending.delete(messageId);
           resolve([]);
         }, 10000);
-        pending.set(messageId, (data: any) => {
-          clearTimeout(timer);
-          resolve(Array.isArray(data) ? data : (data?.completions ?? []));
+        pending.set(messageId, {
+          resolve: (data: any) => {
+            clearTimeout(timer);
+            resolve(Array.isArray(data) ? data : (data?.completions ?? []));
+          },
+          reject: () => {
+            clearTimeout(timer);
+            resolve([]);
+          },
         });
         if (!sendEnvelope("autocomplete/complete", input, messageId)) {
           clearTimeout(timer);
@@ -649,7 +767,11 @@ export function createHostApi(): HostApi {
     },
     layout() {},
     setChatVisible(visible) {
-      window.parent?.postMessage(
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      if (frame) frame.style.visibility = visible ? "" : "hidden";
+      frame?.contentWindow?.postMessage(
         { type: "akho/setChatVisible", visible },
         location.origin,
       );
@@ -660,7 +782,10 @@ export function createHostApi(): HostApi {
       });
     },
     sendToChat(messageType, data) {
-      window.parent?.postMessage(
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      frame?.contentWindow?.postMessage(
         { type: "akho/chat", messageType, data },
         location.origin,
       );
@@ -720,33 +845,147 @@ export function createHostApi(): HostApi {
       localStorage.setItem("akho.forgotten", JSON.stringify([...forgotten]));
     },
     async ollamaStatus(url) {
-      return { url: url ?? "", models: null };
+      const target = url?.trim() || storedOllamaUrl();
+      try {
+        const result = await requestEnvelope("config/testCustomProvider", {
+          apiBase: ollamaBase(target),
+        });
+        return {
+          url: target,
+          models: result?.ok ? (result.models ?? []) : null,
+        };
+      } catch {
+        return { url: target, models: null };
+      }
     },
     async settings() {
+      const entries: CustomProviderModel[] = await requestEnvelope(
+        "config/listCustomProviderModels",
+        undefined,
+      );
       return {
-        ollamaUrl: "",
-        configPath: "",
+        ollamaUrl: storedOllamaUrl(),
+        configPath: "akho-backend server-side config",
         canStoreKeys: false,
-        providers: [],
+        providers: (entries ?? []).map((entry) => ({
+          id: providerId(entry),
+          provider: "openai",
+          title: entry.name,
+          models: [entry.model],
+          apiBase: entry.apiBase,
+          hasKey: Boolean(entry.hasKey),
+        })),
       };
     },
     async toggleTheme() {
       document.body.classList.toggle("light");
     },
-    async setOllama() {
-      return unavailable("setOllama");
+    async setOllama(url) {
+      const parsed = new URL(url.trim());
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("Ollama URL must be http(s)");
+      }
+      // Editor-local probe address only; chat models follow the
+      // backend OLLAMA_URL environment, which has no settings endpoint.
+      localStorage.setItem("akho.ollamaUrl", url.trim().replace(/\/+$/, ""));
     },
-    async saveProvider() {
-      return unavailable("saveProvider");
+    async saveProvider(input: any) {
+      if (input?.ssh) {
+        return unavailable("ssh provider", "no SSH tunnel service route");
+      }
+      if (input?.apiKey) {
+        throw new Error(
+          "provider key not saved: akho-backend has no secret store " +
+            "endpoint, and plaintext keys are refused rather than " +
+            "written to config. Supply the key via a backend " +
+            "environment secret reference instead.",
+        );
+      }
+      const models = (input?.models ?? [])
+        .map((m: string) => String(m).trim())
+        .filter(Boolean);
+      let apiBase = String(input?.apiBase ?? "")
+        .trim()
+        .replace(/\/+$/, "");
+      if (input?.provider === "ollama" && !models.length) {
+        await host.setOllama(apiBase);
+        return {
+          hasKey: false,
+          persisted: true,
+          warning:
+            "Ollama address saved for editor probing. Backend " +
+            "OLLAMA_URL controls chat models; add a model name to " +
+            "register it in backend config.",
+        };
+      }
+      if (!apiBase) {
+        throw new Error(
+          "provider not saved: akho-backend custom providers require " +
+            "an API base URL",
+        );
+      }
+      if (input?.provider === "ollama") apiBase = ollamaBase(apiBase);
+      if (!models.length) {
+        throw new Error("provider not saved: add at least one model name");
+      }
+      const name = String(input?.title ?? "Custom provider").trim();
+      const original = input?.id ? parseProviderId(input.id) : undefined;
+      for (const [index, model] of models.entries()) {
+        const result =
+          original && index === 0
+            ? await requestEnvelope("config/updateCustomProviderModel", {
+                original: {
+                  name: original.name,
+                  model: original.model,
+                  apiBase: original.apiBase,
+                },
+                name,
+                apiBase,
+                model,
+                clearKey: Boolean(input?.clearKey) || undefined,
+              })
+            : await requestEnvelope("config/addCustomProviderModel", {
+                name,
+                apiBase,
+                model,
+              });
+        if (
+          result?.error ||
+          result?.added === false ||
+          result?.updated === false
+        ) {
+          throw new Error(result.error ?? "backend refused the provider");
+        }
+      }
+      return { hasKey: false, persisted: true };
     },
-    async removeProvider() {
-      return unavailable("removeProvider");
+    async removeProvider(id) {
+      const entry = parseProviderId(id);
+      const result = await requestEnvelope("config/removeCustomProviderModel", {
+        name: entry.name,
+        model: entry.model,
+        apiBase: entry.apiBase,
+      });
+      if (result?.error) throw new Error(result.error);
+      return { removed: Boolean(result?.removed), hasKey: false as const };
     },
-    async testProvider() {
-      return unavailable("testProvider");
+    async testProvider(id) {
+      const entry = parseProviderId(id);
+      const result = await requestEnvelope("config/testCustomProvider", {
+        apiBase: entry.apiBase,
+      });
+      return result?.ok
+        ? {
+            ok: true,
+            detail: `Connected · ${result.models?.length ?? 0} models`,
+          }
+        : {
+            ok: false,
+            detail: result?.error?.message ?? "provider test failed",
+          };
     },
     async setSshConnected() {
-      return unavailable("setSshConnected");
+      return unavailable("ssh tunnel", "no SSH tunnel service route");
     },
     onSshStatus(handler) {
       handlers.sshStatus.push(handler);
@@ -765,16 +1004,19 @@ export function createHostApi(): HostApi {
       return [];
     },
     async migratePlaintextSecret() {
-      return unavailable("migratePlaintextSecret");
+      return unavailable(
+        "secret migration",
+        "no secret store route in akho-backend",
+      );
     },
     async git() {
-      return unavailable("git");
+      return unavailable("git panel", "no git service route");
     },
     async shellRunArgv() {
-      return unavailable("shell");
+      return unavailable("shell panel", "no shell execution route");
     },
     async shellRunRawShell() {
-      return unavailable("shell");
+      return unavailable("shell panel", "no shell execution route");
     },
     async shellCancel() {
       return false;
