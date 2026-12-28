@@ -1,9 +1,4 @@
-import type {
-  GitFileChange,
-  GitRequest,
-  GitResult,
-  GitState,
-} from "@continuedev/shared/editor";
+import type { GitFileChange, GitRequest, GitResult, GitState } from "./hostApi";
 
 export interface GitGroups {
   staged: GitFileChange[];

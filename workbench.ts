@@ -2,7 +2,7 @@ import type {
   ApplyState,
   ChatModel,
   ChatModels,
-  Desktop,
+  HostApi,
   GitFileChange,
   GitRequest,
   GitResult,
@@ -16,7 +16,8 @@ import type {
   ShellOutcome,
   SshConnection,
   WorkspaceSearchResult,
-} from "@continuedev/shared/editor";
+} from "./hostApi";
+import { createHostApi } from "./hostApi";
 import * as monaco from "monaco-editor/editor";
 import "monaco-editor/features/register.all";
 import {
@@ -40,8 +41,7 @@ import {
   writeEditorPreferences,
   type EditorPreferences,
 } from "./editorPreferences";
-import { isLspLanguage, workerFileForLabel } from "./monacoWorkers";
-import { registerLsp } from "./lsp";
+import { workerFileForLabel } from "./monacoWorkers";
 import {
   activateEditorGroup,
   addEditorTab,
@@ -123,7 +123,7 @@ import {
   type McpNotice,
 } from "./mcpNotices";
 
-const desktop = (window as unknown as { desktop: Desktop }).desktop;
+const desktop = createHostApi();
 const byId = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
@@ -152,12 +152,6 @@ self.MonacoEnvironment = {
   getWorker: (_moduleId: string, label: string) =>
     new Worker(new URL(`./${workerFileForLabel(label)}`, location.href)),
 };
-
-registerLsp(monaco, {
-  request: (method, params) => desktop.lspRequest(method, params),
-  notify: (method, params) => desktop.lspNotify(method, params),
-  onDiagnostics: (handler) => desktop.onLspDiagnostics(handler as never),
-});
 
 monaco.editor.defineTheme("continue-dark", {
   base: "vs-dark",
@@ -1703,13 +1697,6 @@ async function saveActive() {
     return;
   }
   await saveTab(activeTab, desktop, confirm);
-  if (isLspLanguage(activeTab.model.getLanguageId())) {
-    await desktop
-      .lspNotify("textDocument/didSave", {
-        textDocument: { uri: activeTab.model.uri.toString() },
-      })
-      .catch(() => undefined);
-  }
   renderTabs();
 }
 

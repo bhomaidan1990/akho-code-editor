@@ -1,8 +1,4 @@
-import type {
-  ApplyState,
-  Desktop,
-  ReviewState,
-} from "@continuedev/shared/editor";
+import type { ApplyState, HostApi, ReviewState } from "./hostApi";
 import type { editor } from "monaco-editor";
 
 export interface Tab {
@@ -131,7 +127,7 @@ export function rejectChange(
 
 export async function saveTab(
   tab: Tab,
-  desktop: Pick<Desktop, "write">,
+  desktop: Pick<HostApi, "write">,
   confirmOverwrite: (message: string) => boolean,
 ) {
   if (tab.imageDataUrl || tab.pdfData || tab.binary || tab.planPreview) {

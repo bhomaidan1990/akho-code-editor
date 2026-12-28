@@ -1,14 +1,15 @@
 {
-  "name": "@continuedev/editor",
+  "name": "akho-code-editor",
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/serve.mjs",
     "tsc:check": "tsc --noEmit",
     "test": "node --test editorGroups.test.ts explorerFileOperations.test.ts shellPanelInput.test.ts modelLocation.test.ts modelOverrides.test.ts review.test.ts settingsTopbar.test.ts autocomplete.test.ts searchSettings.test.ts settingsStatus.test.ts sshStatus.test.ts planPreview.test.ts planPanel.test.ts mcpNotices.test.ts monacoWorkers.test.ts navigationHistory.test.ts editorPreferences.test.ts editorGroupViewState.test.ts workspaceSplit.test.ts gitPanel.test.ts",
     "test:all": "npm test"
   },
   "dependencies": {
-    "@continuedev/shared": "1.0.0",
     "allotment": "^1.20.6",
     "monaco-editor": "^0.58.0",
     "pdfjs-dist": "^6.5.438",
@@ -17,6 +18,11 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0"
-  }
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^6.0.3",
+    "prettier": "^3.10.3"
+  },
+  "version": "0.1.0",
+  "description": "Akho code editor: Monaco workbench in the browser"
 }

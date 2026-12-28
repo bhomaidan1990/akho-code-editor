@@ -1,4 +1,4 @@
-import type { SshStatus } from "@continuedev/shared/editor";
+import type { SshStatus } from "./hostApi";
 import type { McpNotice } from "./mcpNotices";
 
 export function sshToggleLabel(status?: SshStatus): "Connect" | "Disconnect" {

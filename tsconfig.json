@@ -1,14 +1,25 @@
 {
-  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["DOM", "DOM.Iterable", "ES2024"],
-    "types": [],
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "useDefineForClassFields": true,
     "noEmit": true,
+    "types": [],
     "noUncheckedSideEffectImports": false,
     "jsx": "react-jsx"
   },
   "include": [
     "workbench.ts",
+    "hostApi.ts",
     "workspaceSplit.tsx",
     "editorGroups.ts",
     "editorGroupViewState.ts"

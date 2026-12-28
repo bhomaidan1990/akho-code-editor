@@ -1,4 +1,4 @@
-import type { PlanPanelState } from "@continuedev/shared/editor";
+import type { PlanPanelState } from "./hostApi";
 
 const STATUS_LABELS = {
   pending: "Pending",
