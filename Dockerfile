@@ -6,6 +6,10 @@ COPY . .
 RUN npm run build
 
 FROM nginx:1.29-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+# No default token: unset injects an empty bearer and akho-backend
+# rejects it (fail closed). Compose sets AKHO_TOKEN.
+# check=skip=SecretsUsedInArgOrEnv
+ENV AKHO_TOKEN=
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 3001

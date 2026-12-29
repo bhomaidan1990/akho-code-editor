@@ -1592,11 +1592,19 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
     let pdfData: Uint8Array | undefined;
     let content: string;
     const binary = !pending && BINARY_EXTENSIONS.has(ext);
-    if (!pending && IMAGE_EXTENSIONS.has(ext)) {
-      imageDataUrl = (await desktop.readImage(relative)).dataUrl;
-      content = "";
-    } else if (!pending && ext === "pdf") {
-      pdfData = await desktop.readPdf(relative);
+    if (!pending && (IMAGE_EXTENSIONS.has(ext) || ext === "pdf")) {
+      try {
+        if (ext === "pdf") {
+          pdfData = await desktop.readPdf(relative);
+        } else {
+          imageDataUrl = (await desktop.readImage(relative)).dataUrl;
+        }
+      } catch (error) {
+        noticeGentle(
+          error instanceof Error ? error.message : "Could not open file.",
+        );
+        return;
+      }
       content = "";
     } else if (binary) {
       content = relative + " is a binary file and cannot be shown as text.";
@@ -3974,11 +3982,11 @@ let shellRunId: string | undefined;
 const SHELL_HINTS: Record<string, { placeholder: string; hint: string }> = {
   argv: {
     placeholder: "git status --short",
-    hint: "Argv execution, no shell: quotes group words; ; | && $(...) * are literal argument text. Output and time are capped; Cancel kills the process tree.",
+    hint: "Argv execution on akho-backend, no shell: quotes group words; ; | && $(...) * are literal argument text. Output and time are capped by the backend; Cancel kills the run.",
   },
   "raw-shell": {
     placeholder: "npm test 2>&1 | tail -20",
-    hint: "Raw shell: full shell syntax with your privileges. The main process asks for explicit confirmation of the exact command on every run — never auto-approved, never remembered.",
+    hint: "Raw shell is deferred by akho-backend (501): it needs per-run native confirmation the HTTP API does not have. Nothing runs in this mode; use Argv.",
   },
 };
 
@@ -4210,9 +4218,7 @@ function wireShellPanel() {
     }
     runButton.disabled = true;
     status.textContent =
-      mode.value === "raw-shell"
-        ? "Waiting for confirmation in the main process…"
-        : "Running…";
+      mode.value === "raw-shell" ? "Checking backend capability…" : "Running…";
     output.textContent = "";
     try {
       const outcome = await request();
@@ -4236,6 +4242,9 @@ function wireShellPanel() {
           .filter(Boolean)
           .join("\n");
       }
+    } catch (error) {
+      status.textContent =
+        error instanceof Error ? error.message : String(error);
     } finally {
       shellRunId = undefined;
       runButton.disabled = false;
