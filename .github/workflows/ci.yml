@@ -3,7 +3,12 @@ name: CI
 on:
   push:
     branches: [devel]
+    paths: ["*.ts", "*.css", "index.html", "design/**", "scripts/check-design-conformance.mjs", "package.json", "package-lock.json", ".github/workflows/ci.yml"]
   pull_request:
+    paths: ["*.ts", "*.css", "index.html", "design/**", "scripts/check-design-conformance.mjs", "package.json", "package-lock.json", ".github/workflows/ci.yml"]
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -15,15 +20,23 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
-      - run: npm run design:check
+      - name: Gates 1 2 inventory mapping provenance freshness
+        run: npm run design:check
+      - name: Gate 10 validator negative sensitivity
+        run: node --test designConformance.test.ts
+      - name: Gates 3 4 7 8 token geometry state accessibility mapping
+        run: npm test
+      - name: Gate 9 Electron integration coverage
+        run: 'echo "Electron NOT RUN: browser editor only, legacy Electron checkout absent, renderer coverage separate"'
       - run: npm run tsc:check
-      - run: npm test
       - run: npm run build
-      - if: failure()
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: design-conformance-artifacts
-          path: design/registry.json
+          path: |
+            design/registry.json
+            design/schema.json
           if-no-files-found: ignore
           retention-days: 7
       - run: docker build -t akho-code-editor .

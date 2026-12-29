@@ -160,5 +160,11 @@ test("snapshot update guard rejects app screenshot and unapproved target", () =>
   };
   assert.match(runValidator((copy) => { copy.entries[0].referenceSource = "app-screenshot"; }), /referenceSource must be penpot-export/);
   assert.match(runValidator((copy) => { copy.entries[0].classification = "approved-target"; }), /approved-target without approvedAt and approvedBy/);
-  assert.match(runValidator((copy) => { copy.entries[0].referenceSha256 = "0".repeat(64); }), /reference sha256 mismatch/);
+  assert.match(runValidator((copy) => { copy.entries[0].referenceSha256 = "0".repeat(64); }), /source fingerprint != reference sha256/);
+  assert.match(runValidator((copy) => { copy.entries[0].component = "missing.ts"; }), /missing component/);
+  assert.match(runValidator((copy) => { copy.entries[0].states = []; }), /missing required states/);
+  assert.match(runValidator((copy) => { delete copy.entries[0].penpot.pageId; }), /missing Penpot file\/page\/board provenance/);
+  assert.match(runValidator((copy) => { copy.entries[0].referenceStatus = "stale"; }), /reference is stale/);
+  assert.match(runValidator((copy) => { copy.entries[1].designId = copy.entries[0].designId; }), /duplicate designId/);
+  assert.match(runValidator((copy) => { copy.entries[0].viewport.width = 800; }), /!= viewport/);
 });

@@ -1,8 +1,6 @@
 {
   "entries": [
     {
-      "boardId": "338b56b2-071b-806c-8009-29662233c639",
-      "boardName": "E01 Editor tabs, review bar, Monaco",
       "classification": "as-built/reference",
       "codeChecks": [
         "id=\"tabs\"",
@@ -13,12 +11,32 @@
       "component": "index.html",
       "designId": "editor.tabs.reviewMonaco",
       "domAnchor": "id=\"review-bar\"",
-      "pageName": "03 Editor",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-29662233c639",
+        "boardName": "E01 Editor tabs, review bar, Monaco",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
+        "pageName": "03 Editor",
+        "sourceFingerprint": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10"
+      },
       "reference": "design/reference/editor-e01-tabs-review-monaco.png",
       "referenceSha256": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10",
       "referenceSource": "penpot-export",
-      "states": ["tabs open", "dirty tab", "review bar", "Monaco source"],
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
+      "states": [
+        "tabs open",
+        "dirty tab",
+        "review bar",
+        "Monaco source"
+      ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "tab and Monaco model shown",
@@ -37,14 +55,13 @@
           "trigger": "Monaco internals"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2966335e23a2",
-      "boardName": "E02 Empty editor, MCP notice, gentle card",
       "classification": "as-built/reference",
       "codeChecks": [
         "Start working",
@@ -54,12 +71,31 @@
       "component": "index.html",
       "designId": "editor.empty.mcpNotice",
       "domAnchor": "id=\"empty-editor\"",
-      "pageName": "03 Editor",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2966335e23a2",
+        "boardName": "E02 Empty editor, MCP notice, gentle card",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
+        "pageName": "03 Editor",
+        "sourceFingerprint": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a"
+      },
       "reference": "design/reference/editor-e02-empty-mcp-notice.png",
       "referenceSha256": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a",
       "referenceSource": "penpot-export",
-      "states": ["empty editor", "MCP connected notice", "gentle card"],
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
+      "states": [
+        "empty editor",
+        "MCP connected notice",
+        "gentle card"
+      ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "empty editor Start working shown",
@@ -78,14 +114,13 @@
           "trigger": "unsaved close dialog"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2966171de882",
-      "boardName": "E03 Plan Execution panel open",
       "classification": "as-built/reference",
       "codeChecks": [
         "data-panel=\"plan-execution\"",
@@ -94,10 +129,22 @@
       "component": "index.html",
       "designId": "editor.planExecution.panel",
       "domAnchor": "id=\"plan-execution-panel-body\"",
-      "pageName": "03 Editor",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2966171de882",
+        "boardName": "E03 Plan Execution panel open",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
+        "pageName": "03 Editor",
+        "sourceFingerprint": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94"
+      },
       "reference": "design/reference/editor-e03-plan-execution.png",
       "referenceSha256": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "panel open",
         "tasks done total",
@@ -106,7 +153,10 @@
         "pending",
         "blocked"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "task rows with status rendered by renderPlanPanel",
@@ -120,14 +170,13 @@
           "trigger": "live plan execution"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2986b0b0a490",
-      "boardName": "X01 Editor extras, preview autocomplete binary",
       "classification": "missing-surface",
       "codeChecks": [
         "id=\"binary-preview-name\"",
@@ -138,17 +187,32 @@
       "component": "index.html",
       "designId": "editor.extras.previewAutocompleteBinary",
       "domAnchor": "id=\"binary-preview\"",
-      "pageName": "10 Missing surfaces (actual)",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2986b0b0a490",
+        "boardName": "X01 Editor extras, preview autocomplete binary",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2986b0972536",
+        "pageName": "10 Missing surfaces (actual)",
+        "sourceFingerprint": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240"
+      },
       "reference": "design/reference/editor-x01-extras-preview-binary.png",
       "referenceSha256": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "image preview",
         "pdf preview",
         "binary placeholder",
         "inline autocomplete"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "placeholder with file name and binary notice, Monaco hidden",
@@ -178,14 +242,13 @@
           "trigger": "window title and OS chrome"
         }
       ],
+      "unitType": "component",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "e4839f88-85e6-8032-8009-2ac52b308d26",
-      "boardName": "G01 Git integration in editor (proposal)",
       "classification": "proposed",
       "codeChecks": [
         "Source Control",
@@ -200,13 +263,28 @@
         "deferred (501)"
       ],
       "component": "gitPanel.ts",
-      "components": ["gitPanel.ts", "hostApi.ts"],
+      "components": [
+        "gitPanel.ts",
+        "hostApi.ts"
+      ],
       "designId": "editor.git.sourceControl",
       "domAnchor": "git-head",
-      "pageName": "11 Activity and Git proposal 2026-12-28",
+      "penpot": {
+        "boardId": "e4839f88-85e6-8032-8009-2ac52b308d26",
+        "boardName": "G01 Git integration in editor (proposal)",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "e4839f88-85e6-8032-8009-2ac4fcb6c7c4",
+        "pageName": "11 Activity and Git proposal 2026-12-28",
+        "sourceFingerprint": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455"
+      },
       "reference": "design/reference/editor-g01-git-integration.png",
       "referenceSha256": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "clean",
         "dirty",
@@ -219,7 +297,10 @@
         "history",
         "stash list"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "GitState rendered with branch, ahead/behind, groups, history, stash; tests: hostApi.test.ts git local actions wire, gitPanel.test.ts renders git panel clean dirty conflict detached and no-repo states",
@@ -296,14 +377,13 @@
           "trigger": "cherry-pick and PR creation"
         }
       ],
+      "unitType": "component",
       "viewport": {
         "height": 900,
         "width": 1536
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2965e92e6848",
-      "boardName": "W01 Welcome home, empty and offline states",
       "classification": "as-built/reference",
       "codeChecks": [
         "Open Folder",
@@ -315,20 +395,38 @@
         "Set server address"
       ],
       "component": "index.html",
-      "components": ["index.html", "workbench.ts"],
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
       "designId": "editor.welcome.emptyOffline",
       "domAnchor": "id=\"welcome\"",
-      "pageName": "01 Welcome",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2965e92e6848",
+        "boardName": "W01 Welcome home, empty and offline states",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-296379c89277",
+        "pageName": "01 Welcome",
+        "sourceFingerprint": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67"
+      },
       "reference": "design/reference/editor-w01-welcome-empty-offline.png",
       "referenceSha256": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "welcome home",
         "recent empty",
         "model server offline",
         "terminal hint"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "empty recent text Folders you open appear here, test designConformance.test.ts editor.welcome.emptyOffline",
@@ -352,14 +450,13 @@
           "trigger": "menubar"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2965f02339f8",
-      "boardName": "W02 Welcome, recent and online states, terminal hint attention",
       "classification": "as-built/reference",
       "codeChecks": [
         "Connected to ${host}. Pick a model in the chat composer.",
@@ -369,13 +466,28 @@
         "model-list"
       ],
       "component": "index.html",
-      "components": ["index.html", "workbench.ts"],
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
       "designId": "editor.welcome.recentOnline",
       "domAnchor": "id=\"recent\"",
-      "pageName": "01 Welcome",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2965f02339f8",
+        "boardName": "W02 Welcome, recent and online states, terminal hint attention",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-296379c89277",
+        "pageName": "01 Welcome",
+        "sourceFingerprint": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7"
+      },
       "reference": "design/reference/editor-w02-welcome-recent-online.png",
       "referenceSha256": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "recent workspaces",
         "remove recent",
@@ -383,7 +495,10 @@
         "model list",
         "terminal hint attention"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "recent entries with name, path and labelled remove control, test designConformance.test.ts editor.welcome.recentOnline",
@@ -407,14 +522,13 @@
           "trigger": "menubar"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2966fe07fc58",
-      "boardName": "S01 Workspace, empty editor, panel closed",
       "classification": "as-built/reference",
       "codeChecks": [
         "Start working",
@@ -426,13 +540,28 @@
         "data-panel=\"terminal\""
       ],
       "component": "index.html",
-      "components": ["index.html", "workbench.ts"],
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
       "designId": "editor.shell.emptyPanelClosed",
       "domAnchor": "id=\"empty-editor\"",
-      "pageName": "02 Shell workspace",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2966fe07fc58",
+        "boardName": "S01 Workspace, empty editor, panel closed",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
+        "pageName": "02 Shell workspace",
+        "sourceFingerprint": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099"
+      },
       "reference": "design/reference/editor-s01-shell-empty-panel-closed.png",
       "referenceSha256": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "workspace rail",
         "explorer",
@@ -440,7 +569,10 @@
         "chat slot",
         "bottom panel closed"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "Start working with Find a command, Resume a session, Open terminal, test designConformance.test.ts editor.shell.emptyPanelClosed",
@@ -464,14 +596,13 @@
           "trigger": "menubar"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-2967080c3b66",
-      "boardName": "S02 Workspace, Terminal panel open",
       "classification": "as-built/reference",
       "codeChecks": [
         "Command (argv, no shell)",
@@ -483,13 +614,29 @@
         "aria-label=\"Command\""
       ],
       "component": "index.html",
-      "components": ["index.html", "workbench.ts", "shellPanelInput.ts"],
+      "components": [
+        "index.html",
+        "workbench.ts",
+        "shellPanelInput.ts"
+      ],
       "designId": "editor.shell.terminalPanel",
       "domAnchor": "id=\"panel-terminal\"",
-      "pageName": "02 Shell workspace",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2967080c3b66",
+        "boardName": "S02 Workspace, Terminal panel open",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
+        "pageName": "02 Shell workspace",
+        "sourceFingerprint": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2"
+      },
       "reference": "design/reference/editor-s02-shell-terminal-open.png",
       "referenceSha256": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2",
       "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
       "states": [
         "terminal panel open",
         "argv mode",
@@ -499,7 +646,10 @@
         "output",
         "exit status"
       ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "terminal tab aria-selected true and panel shown, labelled mode and command inputs, axe workspace terminal whole page 0",
@@ -529,14 +679,13 @@
           "trigger": "menubar"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     },
     {
-      "boardId": "338b56b2-071b-806c-8009-296712c5f1be",
-      "boardName": "S03 Workspace, Logs panel open",
       "classification": "as-built/reference",
       "codeChecks": [
         "Errors and status from the app and its engine",
@@ -547,15 +696,38 @@
         "showLogs"
       ],
       "component": "index.html",
-      "components": ["index.html", "workbench.ts"],
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
       "designId": "editor.shell.logsPanel",
       "domAnchor": "id=\"panel-logs\"",
-      "pageName": "02 Shell workspace",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-296712c5f1be",
+        "boardName": "S03 Workspace, Logs panel open",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": null,
+        "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
+        "pageName": "02 Shell workspace",
+        "sourceFingerprint": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e"
+      },
       "reference": "design/reference/editor-s03-shell-logs-open.png",
       "referenceSha256": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e",
       "referenceSource": "penpot-export",
-      "states": ["logs panel open", "empty logs", "copy", "save"],
+      "referenceStatus": "current",
+      "required": false,
+      "runtime": "renderer",
+      "states": [
+        "logs panel open",
+        "empty logs",
+        "copy",
+        "save"
+      ],
+      "status": "mapped",
+      "surface": "editor",
       "test": "designConformance.test.ts",
+      "theme": "dark",
       "transitions": [
         {
           "result": "logs tab aria-selected true, panel shown, refreshLogs fills output, axe workspace logs whole page 0",
@@ -579,10 +751,23 @@
           "trigger": "menubar"
         }
       ],
+      "unitType": "screen",
       "viewport": {
         "height": 920,
         "width": 1440
       }
     }
-  ]
+  ],
+  "owner": "akho-code-editor",
+  "runtimeCoverage": {
+    "electron": {
+      "reason": "Legacy Electron checkout absent on Alienware and split architecture removed Desktop; Belal scope decision required",
+      "status": "NOT RUN"
+    },
+    "renderer": {
+      "reason": "Playwright mockHost frontend and browser editor tests",
+      "status": "PASS"
+    }
+  },
+  "schemaVersion": 1
 }
