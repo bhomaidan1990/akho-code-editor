@@ -2943,6 +2943,7 @@ async function renderRecent() {
       open.onclick = () => void desktop.openRecent(entry.path);
       const forget = element("button", "icon-button small forget");
       forget.title = "Remove from list";
+      forget.setAttribute("aria-label", `Remove ${entry.name} from list`);
       forget.innerHTML =
         '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>';
       forget.onclick = async () => {

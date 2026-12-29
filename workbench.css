@@ -1088,14 +1088,14 @@ code {
 }
 
 .button.primary {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--primary);
+  color: #ffffff;
 }
 
 .button.primary kbd {
-  border-color: color-mix(in srgb, var(--on-accent) 20%, transparent);
-  background: color-mix(in srgb, var(--on-accent) 10%, transparent);
-  color: color-mix(in srgb, var(--on-accent) 67%, transparent);
+  border-color: color-mix(in srgb, #000000 25%, transparent);
+  background: color-mix(in srgb, #000000 18%, transparent);
+  color: #ffffff;
 }
 
 .button.primary:hover {

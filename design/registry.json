@@ -295,6 +295,284 @@
         "height": 900,
         "width": 1536
       }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2965e92e6848",
+      "boardName": "W01 Welcome home, empty and offline states",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Open Folder",
+        "Model Servers",
+        "id=\"welcome-terminal-hint\"",
+        "Recent workspaces",
+        "Folders you open appear here.",
+        "No Ollama server answers at",
+        "Set server address"
+      ],
+      "component": "index.html",
+      "components": ["index.html", "workbench.ts"],
+      "designId": "editor.welcome.emptyOffline",
+      "domAnchor": "id=\"welcome\"",
+      "pageName": "01 Welcome",
+      "reference": "design/reference/editor-w01-welcome-empty-offline.png",
+      "referenceSha256": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67",
+      "states": [
+        "welcome home",
+        "recent empty",
+        "model server offline",
+        "terminal hint"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "empty recent text Folders you open appear here, test designConformance.test.ts editor.welcome.emptyOffline",
+          "status": "PASS",
+          "trigger": "no recent workspaces"
+        },
+        {
+          "result": "offline text with Set server address opening settings, test designConformance.test.ts editor.welcome.emptyOffline",
+          "status": "PASS",
+          "trigger": "model server offline"
+        },
+        {
+          "result": "terminal hint shown and described by Terminal button, axe welcome whole page 0",
+          "status": "PASS",
+          "trigger": "terminal without workspace"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2965f02339f8",
+      "boardName": "W02 Welcome, recent and online states, terminal hint attention",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Connected to ${host}. Pick a model in the chat composer.",
+        "Terminal needs an open folder",
+        "attention",
+        "Remove ${entry.name} from list",
+        "model-list"
+      ],
+      "component": "index.html",
+      "components": ["index.html", "workbench.ts"],
+      "designId": "editor.welcome.recentOnline",
+      "domAnchor": "id=\"recent\"",
+      "pageName": "01 Welcome",
+      "reference": "design/reference/editor-w02-welcome-recent-online.png",
+      "referenceSha256": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7",
+      "states": [
+        "recent workspaces",
+        "remove recent",
+        "model server connected",
+        "model list",
+        "terminal hint attention"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "recent entries with name, path and labelled remove control, test designConformance.test.ts editor.welcome.recentOnline",
+          "status": "PASS",
+          "trigger": "recent workspaces present"
+        },
+        {
+          "result": "connected text and model list rendered, axe welcome recent online whole page 0",
+          "status": "PASS",
+          "trigger": "model server online"
+        },
+        {
+          "result": "attention hint text and class, focus moves to Open Folder",
+          "status": "PASS",
+          "trigger": "terminal without workspace attention"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2966fe07fc58",
+      "boardName": "S01 Workspace, empty editor, panel closed",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Start working",
+        "Find a command",
+        "Resume a session",
+        "Open terminal",
+        "id=\"chat-frame\" title=\"Akho chat\"",
+        "aria-label=\"Workspace\"",
+        "data-panel=\"terminal\""
+      ],
+      "component": "index.html",
+      "components": ["index.html", "workbench.ts"],
+      "designId": "editor.shell.emptyPanelClosed",
+      "domAnchor": "id=\"empty-editor\"",
+      "pageName": "02 Shell workspace",
+      "reference": "design/reference/editor-s01-shell-empty-panel-closed.png",
+      "referenceSha256": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099",
+      "states": [
+        "workspace rail",
+        "explorer",
+        "empty editor",
+        "chat slot",
+        "bottom panel closed"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "Start working with Find a command, Resume a session, Open terminal, test designConformance.test.ts editor.shell.emptyPanelClosed",
+          "status": "PASS",
+          "trigger": "no tab open"
+        },
+        {
+          "result": "panel tabs aria-selected false and panel bodies hidden, axe workspace whole page 0",
+          "status": "PASS",
+          "trigger": "bottom panel closed"
+        },
+        {
+          "result": "chat iframe slot with title Akho chat",
+          "status": "PASS",
+          "trigger": "chat slot"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2967080c3b66",
+      "boardName": "S02 Workspace, Terminal panel open",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Command (argv, no shell)",
+        "id=\"shell-run\"",
+        "id=\"shell-cancel\"",
+        "Argv execution on akho-backend",
+        "parseArgvInput",
+        "aria-label=\"Run mode\"",
+        "aria-label=\"Command\""
+      ],
+      "component": "index.html",
+      "components": ["index.html", "workbench.ts", "shellPanelInput.ts"],
+      "designId": "editor.shell.terminalPanel",
+      "domAnchor": "id=\"panel-terminal\"",
+      "pageName": "02 Shell workspace",
+      "reference": "design/reference/editor-s02-shell-terminal-open.png",
+      "referenceSha256": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2",
+      "states": [
+        "terminal panel open",
+        "argv mode",
+        "run",
+        "cancel disabled idle",
+        "argv safety note",
+        "output",
+        "exit status"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "terminal tab aria-selected true and panel shown, labelled mode and command inputs, axe workspace terminal whole page 0",
+          "status": "PASS",
+          "trigger": "open Terminal panel"
+        },
+        {
+          "result": "argv parsed quote-aware with literal shell metacharacters, tests shellPanelInput.test.ts and designConformance.test.ts editor.shell.terminalPanel",
+          "status": "PASS",
+          "trigger": "run argv command"
+        },
+        {
+          "result": "Cancel kills the run and status shows exit, wired to shellCancel",
+          "status": "PASS",
+          "trigger": "cancel running command"
+        },
+        {
+          "reason": "Raw shell deferred by backend 501 pending per-run native confirmation, panel states this honestly",
+          "result": "raw shell run",
+          "status": "SKIPPED",
+          "trigger": "raw shell mode"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-296712c5f1be",
+      "boardName": "S03 Workspace, Logs panel open",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Errors and status from the app and its engine",
+        "id=\"logs-copy\"",
+        "id=\"logs-save\"",
+        "No log entries yet.",
+        "aria-label=\"Logs\"",
+        "showLogs"
+      ],
+      "component": "index.html",
+      "components": ["index.html", "workbench.ts"],
+      "designId": "editor.shell.logsPanel",
+      "domAnchor": "id=\"panel-logs\"",
+      "pageName": "02 Shell workspace",
+      "reference": "design/reference/editor-s03-shell-logs-open.png",
+      "referenceSha256": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e",
+      "states": ["logs panel open", "empty logs", "copy", "save"],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "logs tab aria-selected true, panel shown, refreshLogs fills output, axe workspace logs whole page 0",
+          "status": "PASS",
+          "trigger": "open Logs panel"
+        },
+        {
+          "result": "empty text No log entries yet in labelled logs output, test designConformance.test.ts editor.shell.logsPanel",
+          "status": "PASS",
+          "trigger": "no log entries"
+        },
+        {
+          "result": "Copy and Save wired to copyLogs and saveLogs",
+          "status": "PASS",
+          "trigger": "copy or save logs"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
     }
   ]
 }

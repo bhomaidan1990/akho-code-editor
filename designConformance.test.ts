@@ -8,6 +8,7 @@ import { renderPlanPanel } from "./planPanel.ts";
 const registry = JSON.parse(readFileSync("design/registry.json", "utf8"));
 const index = readFileSync("index.html", "utf8");
 const workbench = readFileSync("workbench.ts", "utf8");
+const css = readFileSync("workbench.css", "utf8");
 
 for (const entry of registry.entries) {
   test(`design mapping ${entry.designId}`, () => {
@@ -81,4 +82,62 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
   const gitPanel = readFileSync("gitPanel.ts", "utf8");
   assert.ok(gitPanel.includes("renderGitPanel"));
   assert.ok(readFileSync("hostApi.ts", "utf8").includes("deferred (501)"));
+});
+
+test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
+  assert.ok(index.includes('<main id="welcome">'));
+  assert.ok(workbench.includes("Folders you open appear here."));
+  assert.ok(workbench.includes("No Ollama server answers at"));
+  assert.ok(workbench.includes("Set server address"));
+  assert.ok(css.includes("background: var(--primary);"));
+  assert.ok(css.includes("--primary: #128663;"));
+});
+
+test("editor.welcome.recentOnline recent, connected and attention states", () => {
+  assert.ok(workbench.includes("Remove ${entry.name} from list"));
+  assert.ok(
+    workbench.includes(
+      "Connected to ${host}. Pick a model in the chat composer.",
+    ),
+  );
+  assert.ok(workbench.includes('hint.classList.add("attention")'));
+});
+
+test("editor.shell.emptyPanelClosed empty editor and closed panel", () => {
+  assert.ok(index.includes('<h1 class="visually-hidden">Code editor</h1>'));
+  assert.ok(index.includes("Start working"));
+  assert.ok(index.includes('id="chat-frame" title="Akho chat"'));
+  assert.ok(index.includes('data-panel="terminal"'));
+  assert.ok(index.includes('aria-selected="false"'));
+});
+
+test("editor.shell.terminalPanel labelled argv terminal", () => {
+  assert.ok(index.includes('aria-label="Run mode"'));
+  assert.ok(index.includes('aria-label="Command"'));
+  assert.ok(index.includes('id="shell-cancel"'));
+  assert.ok(workbench.includes("Argv execution on akho-backend"));
+});
+
+test("editor.shell.logsPanel empty logs with copy and save", () => {
+  assert.ok(index.includes('id="logs-copy"'));
+  assert.ok(index.includes('id="logs-save"'));
+  assert.ok(index.includes('aria-label="Logs"'));
+  assert.ok(workbench.includes("No log entries yet."));
+});
+
+test("welcome and shell boards record menubar as skipped Electron chrome", () => {
+  for (const designId of [
+    "editor.welcome.emptyOffline",
+    "editor.welcome.recentOnline",
+    "editor.shell.emptyPanelClosed",
+    "editor.shell.terminalPanel",
+    "editor.shell.logsPanel",
+  ]) {
+    const entry = registry.entries.find((e: any) => e.designId === designId);
+    assert.ok(entry, designId);
+    assert.equal(entry.classification, "as-built/reference");
+    const menubar = entry.transitions.find((t: any) => t.trigger === "menubar");
+    assert.equal(menubar.status, "SKIPPED", designId);
+    assert.match(menubar.reason, /Dropped Electron chrome/);
+  }
 });

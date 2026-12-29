@@ -72,7 +72,7 @@
         </button>
       </header>
 
-      <section id="welcome">
+      <main id="welcome">
         <div class="welcome-inner">
           <img class="hero-logo" src="./icon.svg" alt="" />
           <h1>Continue</h1>
@@ -132,7 +132,7 @@
             </div>
           </div>
         </div>
-      </section>
+      </main>
 
       <nav id="workspace-nav" aria-label="Workspace">
         <button
@@ -219,6 +219,7 @@
           <div id="git-panel" hidden></div>
         </aside>
         <main id="editor-pane">
+          <h1 class="visually-hidden">Code editor</h1>
           <div id="tabs" role="tablist" aria-label="Open files"></div>
           <div id="review-bar" hidden>
             <span class="review-label">Review changes</span>
@@ -422,7 +423,12 @@
         </div>
         <div id="panel-terminal" class="panel-body" role="tabpanel" hidden>
           <div class="shell-head">
-            <select id="shell-mode" data-testid="shell-mode" title="Run mode">
+            <select
+              id="shell-mode"
+              data-testid="shell-mode"
+              title="Run mode"
+              aria-label="Run mode"
+            >
               <option value="argv" selected>Command (argv, no shell)</option>
               <option value="raw-shell">Raw shell (confirm each run)</option>
             </select>
@@ -432,6 +438,7 @@
               type="text"
               spellcheck="false"
               placeholder="git status --short"
+              aria-label="Command"
             />
             <button
               id="shell-run"
