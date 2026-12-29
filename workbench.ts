@@ -271,6 +271,8 @@ interface EditorGroupView {
   image: HTMLImageElement;
   imageMeta: HTMLElement;
   pdfPreview: HTMLDivElement;
+  binaryPreview: HTMLDivElement;
+  binaryName: HTMLElement;
   planPreview: HTMLDivElement;
   emptyEditor: HTMLDivElement;
   editor?: monaco.editor.IStandaloneCodeEditor;
@@ -286,7 +288,7 @@ let reviewTabsEl: HTMLDivElement;
 let editorGroupLayout: EditorGroupLayout | undefined;
 let editorGroupTemplates:
   | Record<
-      "tabs" | "editor" | "image" | "pdf" | "plan" | "empty",
+      "tabs" | "editor" | "image" | "pdf" | "binary" | "plan" | "empty",
       HTMLDivElement
     >
   | undefined;
@@ -664,6 +666,9 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
   }
   view.imagePreview.hidden = !showImage;
   view.pdfPreview.hidden = !pdf;
+  const binary = !review && tab?.binary ? tab : undefined;
+  view.binaryPreview.hidden = !binary;
+  if (binary) view.binaryName.textContent = binary.path;
   const plan = !review && tab?.planPreview ? tab : undefined;
   view.planPreview.hidden = !plan;
   if (plan && view.planPreview.dataset.path !== plan.path) {
@@ -674,7 +679,8 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
     delete view.planPreview.dataset.path;
     view.planPreview.replaceChildren();
   }
-  view.editorHost.style.display = showImage || pdf || plan ? "none" : "";
+  view.editorHost.style.display =
+    showImage || pdf || binary || plan ? "none" : "";
   view.emptyEditor.hidden = Boolean(tab);
   if (!showImage) {
     view.image.removeAttribute("src");
@@ -716,7 +722,13 @@ function syncGroupView(groupId: string) {
     );
   }
   const tab = groupTab(group.activePath);
-  if (!tab || tab.imageDataUrl || tab.pdfData || tab.planPreview) {
+  if (
+    !tab ||
+    tab.imageDataUrl ||
+    tab.pdfData ||
+    tab.binary ||
+    tab.planPreview
+  ) {
     if (view.editor.getModel()) view.editor.setModel(null);
   } else if (view.editor.getModel() !== tab.model) {
     view.editor.setModel(tab.model);
@@ -770,6 +782,9 @@ function createEditorGroupView(groupId: string): EditorGroupView {
   const pdfPreview = isFirst
     ? byId<HTMLDivElement>("pdf-preview")
     : cloneWithoutIds(templates.pdf);
+  const binaryPreview = isFirst
+    ? byId<HTMLDivElement>("binary-preview")
+    : cloneWithoutIds(templates.binary);
   const planPreview = isFirst
     ? byId<HTMLDivElement>("plan-preview")
     : cloneWithoutIds(templates.plan);
@@ -787,8 +802,13 @@ function createEditorGroupView(groupId: string): EditorGroupView {
   groupEditor.classList.add("editor-group-monaco");
   imagePreview.classList.add("editor-group-image-preview");
   pdfPreview.classList.add("editor-group-pdf-preview");
+  binaryPreview.classList.add("editor-group-binary-preview");
   planPreview.classList.add("editor-group-plan-preview");
   emptyEditor.classList.add("editor-group-empty");
+  const binaryName = binaryPreview.querySelector("h2");
+  if (!(binaryName instanceof HTMLElement)) {
+    throw new Error("Binary preview template is missing its heading");
+  }
   const image = imagePreview.querySelector("img");
   const imageMeta = imagePreview.querySelector("p");
   if (
@@ -836,6 +856,7 @@ function createEditorGroupView(groupId: string): EditorGroupView {
     groupEditor,
     imagePreview,
     pdfPreview,
+    binaryPreview,
     planPreview,
     emptyEditor,
   );
@@ -849,6 +870,8 @@ function createEditorGroupView(groupId: string): EditorGroupView {
     image,
     imageMeta,
     pdfPreview,
+    binaryPreview,
+    binaryName,
     planPreview,
     emptyEditor,
   };
@@ -981,6 +1004,7 @@ function initializeEditorGroupWorkbench() {
     editor: cloneWithoutIds(editorHost),
     image: cloneWithoutIds(byId<HTMLDivElement>("image-preview")),
     pdf: cloneWithoutIds(byId<HTMLDivElement>("pdf-preview")),
+    binary: cloneWithoutIds(byId<HTMLDivElement>("binary-preview")),
     plan: cloneWithoutIds(byId<HTMLDivElement>("plan-preview")),
     empty: cloneWithoutIds(byId<HTMLDivElement>("empty-editor")),
   };
@@ -992,7 +1016,8 @@ function initializeEditorGroupWorkbench() {
 function focusGroupEditor(groupId: string) {
   const group = getEditorGroup(editorGroupsState, groupId);
   const tab = groupTab(group?.activePath);
-  if (!tab || tab.imageDataUrl || tab.pdfData || tab.planPreview) return;
+  if (!tab || tab.imageDataUrl || tab.pdfData || tab.binary || tab.planPreview)
+    return;
   editorGroupViews.get(groupId)?.editor?.focus();
 }
 
@@ -1607,7 +1632,7 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
       }
       content = "";
     } else if (binary) {
-      content = relative + " is a binary file and cannot be shown as text.";
+      content = "";
     } else {
       content = pending?.originalFileContent ?? (await desktop.read(relative));
     }
@@ -1619,7 +1644,7 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
     if (!tab) {
       const model = monaco.editor.createModel(
         content,
-        imageDataUrl || pdfData ? undefined : languageFor(relative),
+        imageDataUrl || pdfData || binary ? undefined : languageFor(relative),
         monaco.Uri.file(workspacePath + "/" + relative),
       );
       tab = {
@@ -1651,6 +1676,7 @@ function insertText(text: string) {
     review ||
     activeTab?.imageDataUrl ||
     activeTab?.pdfData ||
+    activeTab?.binary ||
     activeTab?.planPreview
       ? undefined
       : editor?.getSelection();

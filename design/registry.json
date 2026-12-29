@@ -1,0 +1,183 @@
+{
+  "entries": [
+    {
+      "boardId": "338b56b2-071b-806c-8009-29662233c639",
+      "boardName": "E01 Editor tabs, review bar, Monaco",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "id=\"tabs\"",
+        "Review changes",
+        "id=\"accept\"",
+        "id=\"reject\""
+      ],
+      "component": "index.html",
+      "designId": "editor.tabs.reviewMonaco",
+      "domAnchor": "id=\"review-bar\"",
+      "pageName": "03 Editor",
+      "reference": "design/reference/editor-e01-tabs-review-monaco.png",
+      "referenceSha256": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10",
+      "states": ["tabs open", "dirty tab", "review bar", "Monaco source"],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "tab and Monaco model shown",
+          "status": "PASS",
+          "trigger": "open file"
+        },
+        {
+          "result": "review bar with Accept and Reject",
+          "status": "PASS",
+          "trigger": "pending edit review"
+        },
+        {
+          "reason": "Monaco internals are not asserted, only host anchors and wiring",
+          "result": "native Monaco rendering",
+          "status": "SKIPPED",
+          "trigger": "Monaco internals"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2966335e23a2",
+      "boardName": "E02 Empty editor, MCP notice, gentle card",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Start working",
+        "Open a file or ask the agent",
+        "id=\"mcp-notices\""
+      ],
+      "component": "index.html",
+      "designId": "editor.empty.mcpNotice",
+      "domAnchor": "id=\"empty-editor\"",
+      "pageName": "03 Editor",
+      "reference": "design/reference/editor-e02-empty-mcp-notice.png",
+      "referenceSha256": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a",
+      "states": ["empty editor", "MCP connected notice", "gentle card"],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "empty editor Start working shown",
+          "status": "PASS",
+          "trigger": "no tab open"
+        },
+        {
+          "result": "notice card in mcp-notices live region",
+          "status": "PASS",
+          "trigger": "MCP notice event"
+        },
+        {
+          "reason": "Dialog flow needs a live dirty tab and backend session, covered by review save tests only",
+          "result": "Keep open and Close anyway",
+          "status": "SKIPPED",
+          "trigger": "unsaved close dialog"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2966171de882",
+      "boardName": "E03 Plan Execution panel open",
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "data-panel=\"plan-execution\"",
+        "id=\"panel-plan-execution\""
+      ],
+      "component": "index.html",
+      "designId": "editor.planExecution.panel",
+      "domAnchor": "id=\"plan-execution-panel-body\"",
+      "pageName": "03 Editor",
+      "reference": "design/reference/editor-e03-plan-execution.png",
+      "referenceSha256": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94",
+      "states": [
+        "panel open",
+        "tasks done total",
+        "completed",
+        "in progress",
+        "pending",
+        "blocked"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "task rows with status rendered by renderPlanPanel",
+          "status": "PASS",
+          "trigger": "open Plan Execution panel"
+        },
+        {
+          "reason": "Needs live backend plan run, render states covered by planPanel tests",
+          "result": "status updates from backend",
+          "status": "SKIPPED",
+          "trigger": "live plan execution"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "boardId": "338b56b2-071b-806c-8009-2986b0b0a490",
+      "boardName": "X01 Editor extras, preview autocomplete binary",
+      "classification": "missing-surface",
+      "codeChecks": [
+        "id=\"binary-preview-name\"",
+        "Binary file. It cannot be shown as text.",
+        "id=\"image-preview\"",
+        "id=\"pdf-preview\""
+      ],
+      "component": "index.html",
+      "designId": "editor.extras.previewAutocompleteBinary",
+      "domAnchor": "id=\"binary-preview\"",
+      "pageName": "10 Missing surfaces (actual)",
+      "reference": "design/reference/editor-x01-extras-preview-binary.png",
+      "referenceSha256": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240",
+      "states": [
+        "image preview",
+        "pdf preview",
+        "binary placeholder",
+        "inline autocomplete"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "placeholder with file name and binary notice, Monaco hidden",
+          "status": "PASS",
+          "trigger": "open binary file"
+        },
+        {
+          "result": "image preview with click to zoom",
+          "status": "PASS",
+          "trigger": "open image file"
+        },
+        {
+          "result": "pdf preview sheets rendered",
+          "status": "PASS",
+          "trigger": "open pdf file"
+        },
+        {
+          "reason": "Ghost rendering is Monaco internal, provider wiring and completion column logic tested only",
+          "result": "Monaco inline completion provider",
+          "status": "SKIPPED",
+          "trigger": "inline autocomplete ghost text"
+        },
+        {
+          "reason": "Browser editor has no OS window chrome",
+          "result": "native shell title",
+          "status": "SKIPPED",
+          "trigger": "window title and OS chrome"
+        }
+      ],
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    }
+  ]
+}
