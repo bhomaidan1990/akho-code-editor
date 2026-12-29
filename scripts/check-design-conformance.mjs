@@ -70,8 +70,20 @@ function pngInfo(buf) {
   return { width, height, sampledColors: colors.size };
 }
 
+
+function checkReferenceSource(owner, item) {
+  if (item.referenceSource !== "penpot-export")
+    fail(`${owner} referenceSource must be penpot-export, app screenshot promotion is forbidden`);
+  if (!item.reference.startsWith("design/reference/"))
+    fail(`${owner} reference must live under design/reference/`);
+  if (/(snapshot|test-results|playwright-report|design-diff)/.test(item.reference))
+    fail(`${owner} reference path looks like an app screenshot artifact`);
+  if (item.classification === "approved-target" && (!item.approvedAt || !item.approvedBy))
+    fail(`${owner} approved-target without approvedAt and approvedBy`);
+}
+
 const registry = JSON.parse(
-  readFileSync(join(root, "design/registry.json"), "utf8"),
+  readFileSync(process.argv[2] ?? join(root, "design/registry.json"), "utf8"),
 );
 if (!Array.isArray(registry.entries) || registry.entries.length === 0)
   fail("registry has no entries");
@@ -89,8 +101,7 @@ for (const e of registry.entries) {
     ].includes(e.classification)
   )
     fail(`${e.designId} bad classification ${e.classification}`);
-  if (e.classification === "approved-target" && !e.approvedAt)
-    fail(`${e.designId} approved-target without approvedAt`);
+  checkReferenceSource(e.designId, e);
   if (e.browserTest && !existsSync(join(root, e.browserTest)))
     fail(`${e.designId} missing browserTest ${e.browserTest}`);
   if (["skipped", "deferred", "dropped"].includes(e.status) && !e.skipReason)
@@ -172,3 +183,19 @@ for (const t of registry.approvedTargets ?? []) {
 console.log(
   `design-conformance: PASS ${registry.entries.length} entr${registry.entries.length === 1 ? "y" : "ies"}`,
 );
+const boardIds = new Map();
+for (const e of registry.entries) {
+  const boardId = e.penpot?.boardId ?? e.boardId;
+  if (!boardId) fail(`${e.designId} missing boardId`);
+  if (boardIds.has(boardId)) fail(`duplicate boardId ${boardId} for ${boardIds.get(boardId)} and ${e.designId}`);
+  boardIds.set(boardId, e.designId);
+  if (!e.test && !e.skipReason) fail(`${e.designId} has neither test nor skipReason`);
+}
+const byClassification = {};
+const byStatus = {};
+for (const e of registry.entries) {
+  byClassification[e.classification] = (byClassification[e.classification] ?? 0) + 1;
+  const status = e.status ?? "mapped";
+  byStatus[status] = (byStatus[status] ?? 0) + 1;
+}
+console.log(`design-coverage: entries=${registry.entries.length} classifications=${JSON.stringify(byClassification)} statuses=${JSON.stringify(byStatus)} approvedTargets=${(registry.approvedTargets ?? []).length}`);

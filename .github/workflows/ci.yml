@@ -15,7 +15,15 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
+      - run: npm run design:check
       - run: npm run tsc:check
       - run: npm test
       - run: npm run build
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-conformance-artifacts
+          path: design/registry.json
+          if-no-files-found: ignore
+          retention-days: 7
       - run: docker build -t akho-code-editor .

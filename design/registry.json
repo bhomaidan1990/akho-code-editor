@@ -16,6 +16,7 @@
       "pageName": "03 Editor",
       "reference": "design/reference/editor-e01-tabs-review-monaco.png",
       "referenceSha256": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10",
+      "referenceSource": "penpot-export",
       "states": ["tabs open", "dirty tab", "review bar", "Monaco source"],
       "test": "designConformance.test.ts",
       "transitions": [
@@ -56,6 +57,7 @@
       "pageName": "03 Editor",
       "reference": "design/reference/editor-e02-empty-mcp-notice.png",
       "referenceSha256": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a",
+      "referenceSource": "penpot-export",
       "states": ["empty editor", "MCP connected notice", "gentle card"],
       "test": "designConformance.test.ts",
       "transitions": [
@@ -95,6 +97,7 @@
       "pageName": "03 Editor",
       "reference": "design/reference/editor-e03-plan-execution.png",
       "referenceSha256": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94",
+      "referenceSource": "penpot-export",
       "states": [
         "panel open",
         "tasks done total",
@@ -138,6 +141,7 @@
       "pageName": "10 Missing surfaces (actual)",
       "reference": "design/reference/editor-x01-extras-preview-binary.png",
       "referenceSha256": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240",
+      "referenceSource": "penpot-export",
       "states": [
         "image preview",
         "pdf preview",
@@ -202,6 +206,7 @@
       "pageName": "11 Activity and Git proposal 2026-12-28",
       "reference": "design/reference/editor-g01-git-integration.png",
       "referenceSha256": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455",
+      "referenceSource": "penpot-export",
       "states": [
         "clean",
         "dirty",
@@ -316,6 +321,7 @@
       "pageName": "01 Welcome",
       "reference": "design/reference/editor-w01-welcome-empty-offline.png",
       "referenceSha256": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67",
+      "referenceSource": "penpot-export",
       "states": [
         "welcome home",
         "recent empty",
@@ -369,6 +375,7 @@
       "pageName": "01 Welcome",
       "reference": "design/reference/editor-w02-welcome-recent-online.png",
       "referenceSha256": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7",
+      "referenceSource": "penpot-export",
       "states": [
         "recent workspaces",
         "remove recent",
@@ -425,6 +432,7 @@
       "pageName": "02 Shell workspace",
       "reference": "design/reference/editor-s01-shell-empty-panel-closed.png",
       "referenceSha256": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099",
+      "referenceSource": "penpot-export",
       "states": [
         "workspace rail",
         "explorer",
@@ -481,6 +489,7 @@
       "pageName": "02 Shell workspace",
       "reference": "design/reference/editor-s02-shell-terminal-open.png",
       "referenceSha256": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2",
+      "referenceSource": "penpot-export",
       "states": [
         "terminal panel open",
         "argv mode",
@@ -544,6 +553,7 @@
       "pageName": "02 Shell workspace",
       "reference": "design/reference/editor-s03-shell-logs-open.png",
       "referenceSha256": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e",
+      "referenceSource": "penpot-export",
       "states": ["logs panel open", "empty logs", "copy", "save"],
       "test": "designConformance.test.ts",
       "transitions": [

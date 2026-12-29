@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { completionEndColumn } from "./autocomplete.ts";
@@ -140,4 +143,22 @@ test("welcome and shell boards record menubar as skipped Electron chrome", () =>
     assert.equal(menubar.status, "SKIPPED", designId);
     assert.match(menubar.reason, /Dropped Electron chrome/);
   }
+});
+
+test("snapshot update guard rejects app screenshot and unapproved target", () => {
+  const runValidator = (mutate: (copy: any) => void) => {
+    const copy = JSON.parse(JSON.stringify(registry));
+    mutate(copy);
+    const path = join(mkdtempSync(join(tmpdir(), "design-guard-")), "registry.json");
+    writeFileSync(path, JSON.stringify(copy));
+    try {
+      execFileSync("node", ["scripts/check-design-conformance.mjs", path], { encoding: "utf8" });
+      return "";
+    } catch (error: any) {
+      return String(error.stdout ?? "") + String(error.stderr ?? "");
+    }
+  };
+  assert.match(runValidator((copy) => { copy.entries[0].referenceSource = "app-screenshot"; }), /referenceSource must be penpot-export/);
+  assert.match(runValidator((copy) => { copy.entries[0].classification = "approved-target"; }), /approved-target without approvedAt and approvedBy/);
+  assert.match(runValidator((copy) => { copy.entries[0].referenceSha256 = "0".repeat(64); }), /reference sha256 mismatch/);
 });
