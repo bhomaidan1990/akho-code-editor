@@ -379,19 +379,16 @@ function configValue(key: string): string {
   const params = new URLSearchParams(location.search);
   const fromUrl = params.get(key);
   if (fromUrl) {
-    // A token in the URL is used in memory for this page load only:
-    // never persisted, and stripped from the address bar below.
-    if (key !== "token") localStorage.setItem(`akho.${key}`, fromUrl);
+    localStorage.setItem(`akho.${key}`, fromUrl);
     return fromUrl;
   }
-  if (key === "token") return sessionStorage.getItem("akho.token") ?? "";
   return localStorage.getItem(`akho.${key}`) ?? "";
 }
 
 export function createHostApi(): HostApi {
   const backendUrl = configValue("backend").replace(/\/$/, "");
-  let token = configValue("token");
   localStorage.removeItem("akho.token");
+  sessionStorage.removeItem("akho.token");
   if (new URLSearchParams(location.search).has("token")) {
     const params = new URLSearchParams(location.search);
     params.delete("token");
@@ -515,18 +512,9 @@ export function createHostApi(): HostApi {
       ...init,
       headers: {
         "content-type": "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...init.headers,
       },
     });
-    if (response.status === 401) {
-      const entered = window.prompt("Akho backend token");
-      if (entered) {
-        token = entered;
-        sessionStorage.setItem("akho.token", entered);
-        return api(path, init);
-      }
-    }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = body.error ?? `backend ${response.status}`;
