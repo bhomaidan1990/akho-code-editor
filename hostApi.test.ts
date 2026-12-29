@@ -183,7 +183,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { createHostApi } = await import("./hostApi.ts");
+const { ansiToHtml, createHostApi, stripAnsi } = await import("./hostApi.ts");
 
 test("token in URL is stripped and never persisted", () => {
   createHostApi();
@@ -333,4 +333,23 @@ test("ssh connect is deferred 501, disconnect is a no-op status check", async ()
     }),
     /ssh provider.*host-side/i,
   );
+});
+
+test("ansiToHtml renders colors and escapes html, stripAnsi cleans copy text", () => {
+  const raw = "\u001b[31mERROR\u001b[0m <b>plain</b> \u001b[1m\u001b[36mINFO\u001b[0m";
+  const html = ansiToHtml(raw);
+  assert.match(html, /color:#e5534b[^>]*>ERROR<\/span>/);
+  assert.match(html, /&lt;b&gt;plain&lt;\/b&gt;/);
+  assert.match(html, /font-weight:bold[^>]*>INFO<\/span>/);
+  assert.equal(stripAnsi(raw), "ERROR <b>plain</b> INFO");
+});
+
+test("ansiToHtml resets fg and bold, renders bg 256 and truecolor, strips osc", () => {
+  assert.equal(ansiToHtml("\u001b[31mred\u001b[39mdefault"), '<span style="color:#e5534b;">red</span>default');
+  assert.equal(ansiToHtml("\u001b[1mbold\u001b[22mnormal"), '<span style="font-weight:bold">bold</span>normal');
+  assert.match(ansiToHtml("\u001b[41mbg\u001b[0mplain"), /background:#e5534b[^>]*>bg<\/span>plain/);
+  assert.match(ansiToHtml("\u001b[38;5;196m256\u001b[0mplain"), /color:rgb\(255,0,0\)[^>]*>256<\/span>plain/);
+  assert.match(ansiToHtml("\u001b[38;2;10;20;30mtc\u001b[0mplain"), /color:rgb\(10,20,30\)[^>]*>tc<\/span>plain/);
+  assert.equal(ansiToHtml("\u001b]8;;http://x\u0007link\u001b]8;;\u0007"), "link");
+  assert.equal(stripAnsi("\u001b]8;;http://x\u0007link\u001b]8;;\u0007"), "link");
 });

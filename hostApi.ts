@@ -1,3 +1,57 @@
+export function ansiToHtml(text: string): string {
+  const colors: Record<string, string> = { "30": "#555", "31": "#e5534b", "32": "#3fb950", "33": "#d29922", "34": "#58a6ff", "35": "#bc8cff", "36": "#39c5cf", "37": "#e6edf3", "90": "#8b949e", "91": "#ff7b72", "92": "#56d364", "93": "#e3b341", "94": "#79c0ff", "95": "#d2a8ff", "96": "#56d4dd", "97": "#fff" };
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const palette = (n: number) => n < 16 ? colors[String(n < 8 ? 30 + n : 90 + n - 8)] : n > 231 ? `rgb(${8 + (n - 232) * 10},${8 + (n - 232) * 10},${8 + (n - 232) * 10})` : `rgb(${[0, 95, 135, 175, 215, 255][Math.floor((n - 16) / 36)]},${[0, 95, 135, 175, 215, 255][Math.floor(((n - 16) % 36) / 6)]},${[0, 95, 135, 175, 215, 255][(n - 16) % 6]})`;
+  let html = "";
+  let color = "";
+  let background = "";
+  let bold = false;
+  let open = false;
+  const close = () => { if (open) { html += "</span>"; open = false; } };
+  for (const part of text.split(/(\u001b\[[0-9;]*m|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-9;?]*[A-Za-z])/g)) {
+    const m = part.match(/^\u001b\[([0-9;]*)m$/);
+    if (!m) {
+      if (!part || part.startsWith("\u001b")) continue;
+      if ((color || background || bold) && !open) {
+        html += `<span style="${color ? `color:${color};` : ""}${background ? `background:${background};` : ""}${bold ? "font-weight:bold" : ""}">`;
+        open = true;
+      }
+      html += esc(part);
+      continue;
+    }
+    close();
+    const codes = m[1].split(";").filter(Boolean).map(Number);
+    if (!codes.length) codes.push(0);
+    for (let i = 0; i < codes.length; i++) {
+      const code = codes[i];
+      if (code === 0) { color = ""; background = ""; bold = false; }
+      else if (code === 1) bold = true;
+      else if (code === 22) bold = false;
+      else if (code === 39) color = "";
+      else if (code === 49) background = "";
+      else if (colors[String(code)]) color = colors[String(code)];
+      else if (code >= 40 && code <= 47) background = colors[String(code - 10)];
+      else if (code >= 100 && code <= 107) background = colors[String(code - 10)];
+      else if ((code === 38 || code === 48) && codes[i + 1] === 5 && codes[i + 2] !== undefined) {
+        if (code === 38) color = palette(codes[i + 2]); else background = palette(codes[i + 2]);
+        i += 2;
+      } else if ((code === 38 || code === 48) && codes[i + 1] === 2 && codes[i + 4] !== undefined) {
+        const rgb = `rgb(${codes[i + 2]},${codes[i + 3]},${codes[i + 4]})`;
+        if (code === 38) color = rgb; else background = rgb;
+        i += 4;
+      }
+    }
+  }
+  close();
+  return html;
+}
+
+export function stripAnsi(text: string): string {
+  return text
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+    .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+}
+
 export interface Position {
   line: number;
   character: number;
@@ -1033,10 +1087,11 @@ export function createHostApi(): HostApi {
       handlers.sshStatus.push(handler);
     },
     async readLogs() {
-      return "Backend logs are not exposed by akho-backend yet.";
+      const body = await api("/api/logs");
+      return (body.lines ?? []).join("\n");
     },
     async copyLogs() {
-      await navigator.clipboard?.writeText(await host.readLogs());
+      await navigator.clipboard?.writeText(stripAnsi(await host.readLogs()));
       return { ok: true };
     },
     async saveLogs() {

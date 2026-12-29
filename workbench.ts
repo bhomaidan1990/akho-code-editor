@@ -17,7 +17,7 @@ import type {
   SshConnection,
   WorkspaceSearchResult,
 } from "./hostApi";
-import { createHostApi } from "./hostApi";
+import { ansiToHtml, createHostApi } from "./hostApi";
 import * as monaco from "monaco-editor/editor";
 import "monaco-editor/features/register.all";
 import {
@@ -4039,12 +4039,13 @@ function showLogs() {
 
 async function refreshLogs(scrollToEnd = false) {
   const output = byId<HTMLPreElement>("logs-output");
-  const text = (await desktop.readLogs()) || "No log entries yet.";
+  const text = await desktop.readLogs().catch((error) => `Logs unavailable: ${error instanceof Error ? error.message : String(error)}`) || "No log entries yet.";
   const atEnd =
     scrollToEnd ||
     output.scrollTop + output.clientHeight >= output.scrollHeight - 40;
-  if (output.textContent !== text) {
-    output.textContent = text;
+  if (output.dataset.raw !== text) {
+    output.dataset.raw = text;
+    output.innerHTML = ansiToHtml(text);
   }
   if (atEnd) {
     output.scrollTop = output.scrollHeight;
