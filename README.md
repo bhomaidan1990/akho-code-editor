@@ -6,18 +6,19 @@ No shared package, no Electron, no LSP, no computer control.
 
 ## Run with Docker
 
-The image serves the static editor on port 3001 and proxies `/api/` and
-`/ws` to a compose service named `backend` (akho-backend) on port 8080.
+The image serves the static editor on port 3001. In the Akho stack,
+Caddy is the single browser ingress and routes `/api/` and `/ws` directly
+to the backend, `/chat/` to the chat frontend, and `/` here to the editor.
+The editor container does not hold or inject backend credentials.
 
 ```bash
 docker build -t akho-code-editor .
 docker run --rm -p 3001:3001 akho-code-editor
 ```
 
-Open http://127.0.0.1:3001. In compose, the editor nginx injects the
-backend token server-side. Without a backend proxy, pass
-`?backend=http://127.0.0.1:8080` once; the backend URL is kept in
-local storage and a token, if entered, only in session storage.
+For standalone development, use the app's explicit backend URL setting
+and a trusted local backend. Do not expose the editor container directly
+on an untrusted network.
 
 ## Run locally
 
