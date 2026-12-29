@@ -4,6 +4,8 @@ import test from "node:test";
 const sent: any[] = [];
 const fetchCalls: any[] = [];
 const replaced: string[] = [];
+const prompts: string[] = [];
+let unauthorized = false;
 let responder: (msg: any) => unknown = () => undefined;
 
 class FakeWebSocket {
@@ -61,7 +63,10 @@ Object.assign(globalThis, {
     replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url),
   },
   window: {
-    prompt: () => null,
+    prompt: (message: string) => {
+      prompts.push(message);
+      return null;
+    },
     parent: { postMessage: () => {} },
     addEventListener: () => {},
   },
@@ -71,12 +76,13 @@ Object.assign(globalThis, {
   },
   fetch: async (url: string, init: any = {}) => {
     const path = String(url);
-    fetchCalls.push({ path, method: init.method ?? "GET", body: init.body });
+    fetchCalls.push({ path, method: init.method ?? "GET", body: init.body, headers: init.headers ?? {} });
     const reply = (status: number, body: unknown) => ({
       ok: status < 300,
       status,
       json: async () => body,
     });
+    if (unauthorized) return reply(401, { error: "unauthorized" });
     if (path.endsWith("/api/capabilities")) {
       return reply(200, {
         fileRename: true,
@@ -185,11 +191,20 @@ Object.assign(globalThis, {
 
 const { createHostApi } = await import("./hostApi.ts");
 
-test("token in URL is stripped and never persisted", () => {
-  createHostApi();
+test("backend credentials are proxy-injected and never exposed to browser JavaScript", async () => {
+  fetchCalls.length = 0;
+  prompts.length = 0;
+  const host = createHostApi();
+  await host.info();
   assert.equal(local.map.has("akho.token"), false);
   assert.equal(session.map.has("akho.token"), false);
   assert.ok(replaced.some((u) => !u.includes("url-token")));
+  assert.ok(fetchCalls.length > 0);
+  assert.ok(fetchCalls.every((call) => !Object.keys(call.headers).some((key) => key.toLowerCase() === "authorization")));
+  unauthorized = true;
+  await assert.rejects(host.info(), /backend 401/);
+  unauthorized = false;
+  assert.equal(prompts.length, 0);
 });
 
 test("settings maps backend custom provider models", async () => {
