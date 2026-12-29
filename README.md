@@ -16,9 +16,10 @@ docker build -t akho-code-editor .
 docker run --rm -p 3001:3001 akho-code-editor
 ```
 
-For standalone development, use the app's explicit backend URL setting
-and a trusted local backend. Do not expose the editor container directly
-on an untrusted network.
+For standalone development, point the app at a trusted local reverse
+proxy that injects backend credentials server-side. Browser code does not
+accept, store, or send backend tokens. Do not expose the editor container
+directly on an untrusted network.
 
 ## Run locally
 
@@ -46,7 +47,7 @@ list/read/write/create/rename/delete, image and PDF preview through the
 binary endpoint (png, jpg, jpeg, gif, webp, pdf; other image extensions
 surface the backend 415), client-side workspace search, autocomplete and
 chat/plan/review events over the WebSocket envelope, embedded chat
-(`/chat/` iframe, token injected server-side by the editor nginx proxy,
+(`/chat/` iframe, backend token injected by the Caddy gateway,
 never in the iframe URL or browser storage), provider settings via the
 backend `config/listCustomProviderModels`,
 `config/addCustomProviderModel`, `config/updateCustomProviderModel`,
@@ -68,11 +69,11 @@ pull, push, stash), raw shell, and SSH tunnel status/connect (SSH stays
 host-side, use a tunnel that ends on loopback). The editor checks
 `GET /api/capabilities` before deferred git, raw shell, and SSH
 provider actions, and also maps a backend `501` capability response to
-the same message if capabilities are unavailable. The editor image
-ships no default `AKHO_TOKEN`; without one the proxy injects an empty
-bearer token and the backend rejects it. Anyone who can reach the
-editor port can use the proxied backend, so bind it to loopback or a
-trusted network only (compose does this via the gateway).
+the same message if capabilities are unavailable. The editor image is a static asset server and has no backend credential
+or API proxy. Caddy injects the token only on backend-bound requests; the
+browser never receives it. Anyone who can reach the gateway can use the
+proxied backend, so keep the published gateway and frontend compatibility
+ports bound to loopback or a trusted network (Compose does this).
 
 ## Test
 
