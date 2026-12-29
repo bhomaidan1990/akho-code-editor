@@ -109,9 +109,15 @@ for (const e of registry.entries) {
     if (!existsSync(join(root, e[key])))
       fail(e.designId + " missing " + key + " " + e[key]);
   }
-  if (e.component && !existsSync(join(root, e.component)))
-    fail(e.designId + " missing component " + e.component);
-  if (!e.component && !["skipped", "deferred", "dropped"].includes(e.status))
+  const components = e.components ?? (e.component ? [e.component] : []);
+  for (const component of components) {
+    if (!existsSync(join(root, component)))
+      fail(e.designId + " missing component " + component);
+  }
+  if (
+    !components.length &&
+    !["skipped", "deferred", "dropped"].includes(e.status)
+  )
     fail(e.designId + " missing component");
   const ref = readFileSync(join(root, e.reference));
   const sha = createHash("sha256").update(ref).digest("hex");
@@ -124,8 +130,10 @@ for (const e of registry.entries) {
     );
   if (info.sampledColors <= 1)
     fail(`${e.designId} reference is blank (1 sampled color)`);
-  if (e.component) {
-    const source = readFileSync(join(root, e.component), "utf8");
+  if (components.length) {
+    const source = components
+      .map((component) => readFileSync(join(root, component), "utf8"))
+      .join("\n");
     if (!source.includes(e.domAnchor))
       fail(e.designId + " dom anchor not in component");
     for (const check of e.codeChecks) {

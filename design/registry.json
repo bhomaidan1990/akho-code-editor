@@ -178,6 +178,123 @@
         "height": 920,
         "width": 1440
       }
+    },
+    {
+      "boardId": "e4839f88-85e6-8032-8009-2ac52b308d26",
+      "boardName": "G01 Git integration in editor (proposal)",
+      "classification": "proposed",
+      "codeChecks": [
+        "Source Control",
+        "Commit staged",
+        "Working tree clean.",
+        "This workspace is not a git repository.",
+        "renderGroup(\"Conflicts\"",
+        "renderGroup(\"Staged\"",
+        "renderGroup(\"Changes\"",
+        "renderGroup(\"Untracked\"",
+        "ahead ${state.ahead}",
+        "deferred (501)"
+      ],
+      "component": "gitPanel.ts",
+      "components": ["gitPanel.ts", "hostApi.ts"],
+      "designId": "editor.git.sourceControl",
+      "domAnchor": "git-head",
+      "pageName": "11 Activity and Git proposal 2026-12-28",
+      "reference": "design/reference/editor-g01-git-integration.png",
+      "referenceSha256": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455",
+      "states": [
+        "clean",
+        "dirty",
+        "conflict",
+        "detached HEAD",
+        "no repo",
+        "branch ahead behind",
+        "staged changes untracked groups",
+        "diff hunks",
+        "history",
+        "stash list"
+      ],
+      "test": "designConformance.test.ts",
+      "transitions": [
+        {
+          "result": "GitState rendered with branch, ahead/behind, groups, history, stash; tests: hostApi.test.ts git local actions wire, gitPanel.test.ts renders git panel clean dirty conflict detached and no-repo states",
+          "status": "PASS",
+          "trigger": "state"
+        },
+        {
+          "result": "stage and unstage file and hunk actions emitted and wired; tests: gitPanel.test.ts panel actions, hostApi.test.ts git local actions wire",
+          "status": "PASS",
+          "trigger": "stage"
+        },
+        {
+          "result": "diff hunks shown with stage and unstage hunk; tests: gitPanel.test.ts panel actions, hostApi.test.ts git local actions wire, backend server.test.mjs state/stage/diff/commit",
+          "status": "PASS",
+          "trigger": "diff"
+        },
+        {
+          "result": "Commit staged emits commit with message, disabled when nothing staged; tests: gitPanel.test.ts panel actions and clean state, hostApi.test.ts git local actions wire",
+          "status": "PASS",
+          "trigger": "commit"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason; also deleteUntracked and discardHunk",
+          "result": "discard deferred 501",
+          "status": "SKIPPED",
+          "trigger": "discard"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason",
+          "result": "fetch deferred 501",
+          "status": "SKIPPED",
+          "trigger": "fetch"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason",
+          "result": "pull deferred 501",
+          "status": "SKIPPED",
+          "trigger": "pull"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason; never force push in panel",
+          "result": "push deferred 501",
+          "status": "SKIPPED",
+          "trigger": "push"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason; stashPush, stashApply, stashPop, stashDrop",
+          "result": "stash deferred 501",
+          "status": "SKIPPED",
+          "trigger": "stash"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP",
+          "result": "blame not in MVP",
+          "status": "SKIPPED",
+          "trigger": "blame"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP; conflict group shown, merge editor later",
+          "result": "merge editor not in MVP",
+          "status": "SKIPPED",
+          "trigger": "merge"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP",
+          "result": "rebase not in MVP",
+          "status": "SKIPPED",
+          "trigger": "rebase"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP",
+          "result": "cherry-pick and PR creation not in MVP",
+          "status": "SKIPPED",
+          "trigger": "cherry-pick and PR creation"
+        }
+      ],
+      "viewport": {
+        "height": 900,
+        "width": 1536
+      }
     }
   ]
 }

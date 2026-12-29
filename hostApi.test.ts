@@ -304,10 +304,47 @@ test("git local actions wire, deferred actions return 501 reason without calling
   const state = await host.git({ action: "state" });
   assert.equal(state.ok, true);
   assert.equal(state.state?.branch, "work");
+  const local: any[] = [
+    { action: "stage", path: "a.ts" },
+    { action: "unstage", path: "a.ts" },
+    { action: "diff", path: "a.ts", staged: false },
+    { action: "stageHunk", path: "a.ts", patch: "patch" },
+    { action: "unstageHunk", path: "a.ts", patch: "patch" },
+    { action: "commit", message: "feat: git" },
+    { action: "switchBranch", name: "work" },
+    { action: "commitDiff", hash: "abc123" },
+  ];
+  for (const request of local) {
+    const result = await host.git(request);
+    assert.equal(result.ok, true, request.action);
+  }
+  assert.deepEqual(
+    fetchCalls
+      .filter((c) => c.path.endsWith("/git"))
+      .map((c) => JSON.parse(c.body).action),
+    ["state", ...local.map((r) => r.action)],
+  );
   const before = fetchCalls.filter((c) => c.path.endsWith("/git")).length;
-  const pushed = await host.git({ action: "push" });
-  assert.equal(pushed.ok, false);
-  assert.match(pushed.message ?? "", /git push deferred \(501\)/);
+  const deferred: any[] = [
+    { action: "discard", path: "a.ts", confirm: true },
+    { action: "deleteUntracked", path: "a.ts", confirm: true },
+    { action: "discardHunk", path: "a.ts", patch: "patch", confirm: true },
+    { action: "fetch" },
+    { action: "pull" },
+    { action: "push" },
+    { action: "stashPush", message: "wip" },
+    { action: "stashApply", index: 0 },
+    { action: "stashPop", index: 0, confirm: true },
+    { action: "stashDrop", index: 0, confirm: true },
+  ];
+  for (const request of deferred) {
+    const result = await host.git(request);
+    assert.equal(result.ok, false, request.action);
+    assert.match(
+      result.message ?? "",
+      new RegExp(`git ${request.action} deferred \\(501\\)`),
+    );
+  }
   assert.equal(
     fetchCalls.filter((c) => c.path.endsWith("/git")).length,
     before,
