@@ -202,7 +202,7 @@ test("backend credentials are proxy-injected and never exposed to browser JavaSc
   assert.ok(fetchCalls.length > 0);
   assert.ok(fetchCalls.every((call) => !Object.keys(call.headers).some((key) => key.toLowerCase() === "authorization")));
   unauthorized = true;
-  await assert.rejects(host.info(), /backend 401/);
+  await assert.rejects(host.info(), /unauthorized/);
   unauthorized = false;
   assert.equal(prompts.length, 0);
 });
