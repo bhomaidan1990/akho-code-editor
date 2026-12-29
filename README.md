@@ -6,18 +6,20 @@ No shared package, no Electron, no LSP, no computer control.
 
 ## Run with Docker
 
-The image serves the static editor on port 3001 and proxies `/api/` and
-`/ws` to a compose service named `backend` (akho-backend) on port 8080.
+The image serves the static editor on port 3001. In the Akho stack,
+Caddy is the single browser ingress and routes `/api/` and `/ws` directly
+to the backend, `/chat/` to the chat frontend, and `/` here to the editor.
+The editor container does not hold or inject backend credentials.
 
 ```bash
 docker build -t akho-code-editor .
 docker run --rm -p 3001:3001 akho-code-editor
 ```
 
-Open http://127.0.0.1:3001. In compose, the editor nginx injects the
-backend token server-side. Without a backend proxy, pass
-`?backend=http://127.0.0.1:8080` once; the backend URL is kept in
-local storage and a token, if entered, only in session storage.
+For standalone development, point the app at a trusted local reverse
+proxy that injects backend credentials server-side. Browser code does not
+accept, store, or send backend tokens. Do not expose the editor container
+directly on an untrusted network.
 
 ## Run locally
 
@@ -45,7 +47,7 @@ list/read/write/create/rename/delete, image and PDF preview through the
 binary endpoint (png, jpg, jpeg, gif, webp, pdf; other image extensions
 surface the backend 415), client-side workspace search, autocomplete and
 chat/plan/review events over the WebSocket envelope, embedded chat
-(`/chat/` iframe, token injected server-side by the editor nginx proxy,
+(`/chat/` iframe, backend token injected by the Caddy gateway,
 never in the iframe URL or browser storage), provider settings via the
 backend `config/listCustomProviderModels`,
 `config/addCustomProviderModel`, `config/updateCustomProviderModel`,
@@ -67,11 +69,11 @@ pull, push, stash), raw shell, and SSH tunnel status/connect (SSH stays
 host-side, use a tunnel that ends on loopback). The editor checks
 `GET /api/capabilities` before deferred git, raw shell, and SSH
 provider actions, and also maps a backend `501` capability response to
-the same message if capabilities are unavailable. The editor image
-ships no default `AKHO_TOKEN`; without one the proxy injects an empty
-bearer token and the backend rejects it. Anyone who can reach the
-editor port can use the proxied backend, so bind it to loopback or a
-trusted network only (compose does this via the gateway).
+the same message if capabilities are unavailable. The editor image is a static asset server and has no backend credential
+or API proxy. Caddy injects the token only on backend-bound requests; the
+browser never receives it. Anyone who can reach the gateway can use the
+proxied backend, so keep the published gateway and frontend compatibility
+ports bound to loopback or a trusted network (Compose does this).
 
 ## Test
 
