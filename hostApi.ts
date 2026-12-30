@@ -578,7 +578,11 @@ export function createHostApi(): HostApi {
     return stored;
   }
 
-  async function api(path: string, init: RequestInit = {}): Promise<any> {
+  async function api(
+    path: string,
+    init: RequestInit = {},
+    retried = false,
+  ): Promise<any> {
     const response = await fetch(`${backendUrl}${path}`, {
       ...init,
       headers: {
@@ -589,6 +593,21 @@ export function createHostApi(): HostApi {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = body.error ?? `backend ${response.status}`;
+      const stale = path.match(/^\/api\/workspaces\/([^/]+)\//);
+      if (!retried && response.status === 404 && detail === "unknown workspace" && stale) {
+        const previous = decodeURIComponent(stale[1]);
+        await loadWorkspaces().catch(() => undefined);
+        if (activeId && activeId !== previous) {
+          return api(
+            path.replace(
+              `/api/workspaces/${stale[1]}/`,
+              `/api/workspaces/${encodeURIComponent(activeId)}/`,
+            ),
+            init,
+            true,
+          );
+        }
+      }
       throw new Error(
         body.capability
           ? `${body.capability} deferred (501): ${detail}`
@@ -1035,7 +1054,6 @@ export function createHostApi(): HostApi {
         { type: "akho/chat", messageType, data },
         location.origin,
       );
-      sendEnvelope(messageType, data);
     },
     settleDiff(accept, settle) {
       sendEnvelope("desktop/settleReview", { accept, ...settle });
@@ -1445,7 +1463,13 @@ export function createHostApi(): HostApi {
       throw new Error("shell.raw: backend accepted raw shell unexpectedly");
     },
     async terminalCreate(cols, rows) {
-      return api(`/api/workspaces/${await workspaceId()}/terminal`, {
+      let id: string;
+      try {
+        id = await workspaceId();
+      } catch {
+        id = (await replaceFolder("")).id;
+      }
+      return api(`/api/workspaces/${id}/terminal`, {
         method: "POST",
         body: JSON.stringify({ cols, rows }),
       });

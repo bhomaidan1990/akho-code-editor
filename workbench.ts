@@ -591,7 +591,16 @@ monaco.languages.registerInlineCompletionsProvider(
   },
 );
 
+let chatBoundsFrame = 0;
+let lastChatBounds = "";
 function syncChatBounds() {
+  if (chatBoundsFrame) return;
+  chatBoundsFrame = requestAnimationFrame(() => {
+    chatBoundsFrame = 0;
+    syncChatBoundsNow();
+  });
+}
+function syncChatBoundsNow() {
   for (const button of document.querySelectorAll(
     "[data-command][aria-controls]",
   )) {
@@ -603,12 +612,17 @@ function syncChatBounds() {
   const slot = settingsMain.dataset.tab ? settingsMain : chatSlot;
   const rect = slot.getBoundingClientRect();
   if (!byId("palette").hidden) renderPalette();
-  desktop.layout({
+  const bounds = {
     x: Math.round(rect.x),
     y: Math.round(rect.y),
     width: Math.round(rect.width),
     height: Math.round(rect.height),
-  });
+  };
+  const key = JSON.stringify(bounds);
+  if (key !== lastChatBounds) {
+    lastChatBounds = key;
+    desktop.layout(bounds);
+  }
   if (!diffHost.hidden) diffEditor?.layout();
 }
 
@@ -4722,6 +4736,13 @@ let runtimeProblems: ProblemDiagnostic[] = [];
 let selectedProblemDetail = "";
 
 function ingestProblem(problem: ProblemDiagnostic) {
+  if (
+    /ResizeObserver loop|unknown workspace/i.test(
+      `${problem.message} ${problem.detail ?? ""}`,
+    )
+  ) {
+    return;
+  }
   const matched =
     problem.source === "Tool" || problem.source === "Console"
       ? matchProblemsInText(problem.detail || problem.message)
