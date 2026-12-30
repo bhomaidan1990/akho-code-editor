@@ -393,6 +393,11 @@ export interface HostApi {
   shellRunArgv(request: unknown): Promise<ShellOutcome>;
   shellRunRawShell(request: unknown): Promise<ShellOutcome>;
   shellCancel(runId: string): Promise<boolean>;
+  terminalCreate(cols: number, rows: number): Promise<{ id: string }>;
+  terminalInput(id: string, data: string): Promise<void>;
+  terminalOutput(id: string, offset: number): Promise<{ data: string; offset: number; exited: number | null }>;
+  terminalResize(id: string, cols: number, rows: number): Promise<void>;
+  terminalKill(id: string): Promise<void>;
   onShellStarted(
     handler: (started: { runId: string; kind: string }) => void,
   ): void;
@@ -1366,6 +1371,35 @@ export function createHostApi(): HostApi {
         body: JSON.stringify(request),
       });
       throw new Error("shell.raw: backend accepted raw shell unexpectedly");
+    },
+    async terminalCreate(cols, rows) {
+      return api(`/api/workspaces/${await workspaceId()}/terminal`, {
+        method: "POST",
+        body: JSON.stringify({ cols, rows }),
+      });
+    },
+    async terminalInput(id, data) {
+      await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/input`, {
+        method: "POST",
+        body: JSON.stringify({ data }),
+      });
+    },
+    async terminalOutput(id, offset) {
+      return api(
+        `/api/workspaces/${await workspaceId()}/terminal/${id}/output?offset=${offset}`,
+      );
+    },
+    async terminalResize(id, cols, rows) {
+      await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/resize`, {
+        method: "POST",
+        body: JSON.stringify({ cols, rows }),
+      });
+    },
+    async terminalKill(id) {
+      await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/kill`, {
+        method: "POST",
+        body: "{}",
+      }).catch(() => undefined);
     },
     async shellCancel(runId) {
       const body = await api(
