@@ -3358,164 +3358,246 @@ function startEditProvider(provider: ProviderInfo) {
 
 async function renderProviders() {
   const info = await desktop.settings();
+  const sshHosts = await desktop.sshHosts().catch(() => []);
+  const devices = new Map<string, typeof info.providers>();
+  for (const provider of info.providers) {
+    if (provider.origin !== "ssh") continue;
+    const device = provider.originName || "SSH";
+    devices.set(device, [...(devices.get(device) ?? []), provider]);
+  }
+  const deviceCards = [...devices.entries()].map(([device, models]) => {
+    const machine = sshHosts.find(
+      (host) =>
+        host.host === device ||
+        host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
+    );
+    const connected = Boolean(machine?.connected);
+    const row = element("div", "provider ssh-server");
+    const text = element("div", "provider-text");
+    text.append(
+      element("span", "provider-name", device),
+      element(
+        "span",
+        "muted server-subline",
+        `${connected ? "Connected" : "Disconnected"} · ${models.length} model${models.length === 1 ? "" : "s"}: ${models.map((m) => m.models.join(", ")).join(", ")}`,
+      ),
+    );
+    const status = element("span", "server-status");
+    const dot = element("span", "dot");
+    dot.style.background = connected ? "var(--success)" : "var(--faint)";
+    status.append(
+      dot,
+      element("span", "", connected ? "Connected" : "Disconnected"),
+    );
+    const toggle = element(
+      "button",
+      "button secondary small",
+      connected ? "Disconnect" : "Connect",
+    );
+    toggle.onclick = async () => {
+      toggle.disabled = true;
+      try {
+        if (machine) {
+          const result = await desktop.connectSsh(machine.host, connected, {
+            user: machine.user,
+            sshPort: machine.sshPort,
+            remotePort: machine.remotePort,
+          });
+          if (result.connected) {
+            await desktop.saveProvider({
+              title: device,
+              ssh: {
+                mode: "managed",
+                host: machine.host,
+                user: machine.user,
+                sshPort: machine.sshPort,
+                remotePort: machine.remotePort ?? 11434,
+                autoConnect: false,
+              },
+            });
+          }
+        }
+      } finally {
+        await renderProviders();
+      }
+    };
+    const remove = element("button", "button secondary small", "Remove");
+    remove.onclick = async () => {
+      for (const model of models) await desktop.removeProvider(model.id);
+      await renderProviders();
+    };
+    row.append(
+      element("span", "server-badge ssh", `SSH·${device}`),
+      text,
+      status,
+      toggle,
+      remove,
+    );
+    return row;
+  });
   const list = byId("provider-list");
   list.replaceChildren(
-    ...info.providers.map((provider) => {
-      const { ssh, sshStatus } = provider;
-      const row = element("div", ssh ? "provider ssh-server" : "provider");
-      const text = element("div", "provider-text");
-      text.append(
-        element(
-          "span",
-          "provider-name",
-          provider.title &&
-            !["OpenAI", "Custom provider"].includes(provider.title)
-            ? provider.title
-            : (providerLabels[
-                provider.apiBase && provider.provider === "openai"
-                  ? "openai-compatible"
-                  : provider.provider
-              ] ?? provider.title),
-        ),
-        element("span", "muted", provider.models.join(", ")),
-      );
-      const key = element("span", "", "");
-      const edit = element("button", "button secondary small", "Edit");
-      edit.onclick = () => startEditProvider(provider);
-      const test = element("button", "button secondary small", "Test");
-      const remove = element("button", "button secondary small", "Remove");
-      remove.onclick = async () => {
-        // Removing deletes the stored key from the keychain (main).
-        await desktop.removeProvider(provider.id);
-        if (editingProvider?.id === provider.id) {
-          resetProviderForm();
-          byId<HTMLDetailsElement>("provider-add").open = false;
-        }
-        await renderProviders();
-      };
-      let host = providerLabels[provider.provider] ?? provider.provider;
-      try {
-        if (provider.apiBase) {
-          host = new URL(provider.apiBase).host;
-        }
-      } catch {
-        host = provider.apiBase ?? host;
-      }
-      const subline = text.lastElementChild as HTMLElement;
-      subline.className = "muted server-subline";
-      subline.textContent =
-        provider.provider === "ollama"
-          ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
-          : `${host} · ${provider.models.join(", ")} · ${
-              provider.hasKey
-                ? info.canStoreKeys
-                  ? "key in system keychain"
-                  : "key this session only"
-                : "no key"
-            }`;
-      const status = element("span", "server-status");
-      const dot = element("span", "dot");
-      // Cloud rows are not probed until Test is pressed: no fake green.
-      dot.style.background = "var(--faint)";
-      key.textContent =
-        provider.provider === "ollama"
-          ? "Checking…"
-          : provider.hasKey
-            ? "Not tested"
-            : "No key";
-      status.append(dot, key);
-      test.onclick = async () => {
-        test.disabled = true;
-        key.textContent = "Testing…";
-        try {
-          const result = await desktop.testProvider(provider.id);
-          dot.style.background = result.ok ? "var(--success)" : "var(--error)";
-          key.textContent = result.detail;
-        } catch (error) {
-          dot.style.background = "var(--error)";
-          key.textContent = String(error);
-        } finally {
-          test.disabled = false;
-        }
-      };
-      const kind =
-        ssh || provider.origin === "ssh"
-          ? "ssh"
-          : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
-              .kind;
-      if (ssh) {
-        const port = sshStatus?.port ?? ssh.localPort;
-        subline.textContent =
-          ssh.mode === "existing"
-            ? `Existing tunnel · 127.0.0.1:${port}`
-            : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${ssh.host}:${ssh.remotePort}`;
-        key.textContent = sshStatusDetail(sshStatus);
-        status.setAttribute("role", "status");
-        dot.style.background =
-          sshStatus?.state === "connected"
-            ? "var(--success)"
-            : sshStatus?.state === "connecting"
-              ? "var(--warning)"
-              : sshStatus
-                ? "var(--error)"
-                : "var(--faint)";
-        test.disabled = !sshStatus?.port || sshStatus.state === "connecting";
-      } else if (provider.provider === "ollama") {
-        void desktop.ollamaStatus(provider.apiBase).then((result) => {
-          status.classList.toggle("off", result.models === null);
-          dot.style.background =
-            result.models === null ? "var(--error)" : "var(--success)";
-          key.textContent =
-            result.models === null
-              ? "Offline"
-              : `Connected · ${result.models.length} model${result.models.length === 1 ? "" : "s"}`;
-        });
-      }
-      subline.title = subline.textContent ?? "";
-      row.append(
-        element(
-          "span",
-          `server-badge ${kind}`,
-          {
-            local: "Local",
-            ssh: provider.originName ? `SSH·${provider.originName}` : "SSH",
-            remote: "Remote",
-            cloud: "Cloud",
-          }[kind],
-        ),
-        text,
-      );
-      if (!ssh) row.append(status);
-      if (ssh) {
-        const running = sshToggleLabel(sshStatus) === "Disconnect";
-        const toggle = element(
-          "button",
-          "button secondary small",
-          sshToggleLabel(sshStatus),
+    ...deviceCards,
+    ...info.providers
+      .filter((provider) => provider.origin !== "ssh")
+      .map((provider) => {
+        const { ssh, sshStatus } = provider;
+        const row = element("div", ssh ? "provider ssh-server" : "provider");
+        const text = element("div", "provider-text");
+        text.append(
+          element(
+            "span",
+            "provider-name",
+            provider.title &&
+              !["OpenAI", "Custom provider"].includes(provider.title)
+              ? provider.title
+              : (providerLabels[
+                  provider.apiBase && provider.provider === "openai"
+                    ? "openai-compatible"
+                    : provider.provider
+                ] ?? provider.title),
+          ),
+          element("span", "muted", provider.models.join(", ")),
         );
-        toggle.onclick = async () => {
-          toggle.disabled = true;
-          await desktop.setSshConnected(provider.id, !running);
+        const key = element("span", "", "");
+        const edit = element("button", "button secondary small", "Edit");
+        edit.onclick = () => startEditProvider(provider);
+        const test = element("button", "button secondary small", "Test");
+        const remove = element("button", "button secondary small", "Remove");
+        remove.onclick = async () => {
+          // Removing deletes the stored key from the keychain (main).
+          await desktop.removeProvider(provider.id);
+          if (editingProvider?.id === provider.id) {
+            resetProviderForm();
+            byId<HTMLDetailsElement>("provider-add").open = false;
+          }
           await renderProviders();
         };
-        row.append(toggle);
-      }
-      row.append(test, edit, remove);
-      if (ssh) row.append(status);
-      return row;
-    }),
+        let host = providerLabels[provider.provider] ?? provider.provider;
+        try {
+          if (provider.apiBase) {
+            host = new URL(provider.apiBase).host;
+          }
+        } catch {
+          host = provider.apiBase ?? host;
+        }
+        const subline = text.lastElementChild as HTMLElement;
+        subline.className = "muted server-subline";
+        subline.textContent =
+          provider.provider === "ollama"
+            ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
+            : `${host} · ${provider.models.join(", ")} · ${
+                provider.hasKey
+                  ? info.canStoreKeys
+                    ? "key in system keychain"
+                    : "key this session only"
+                  : "no key"
+              }`;
+        const status = element("span", "server-status");
+        const dot = element("span", "dot");
+        // Cloud rows are not probed until Test is pressed: no fake green.
+        dot.style.background = "var(--faint)";
+        key.textContent =
+          provider.provider === "ollama"
+            ? "Checking…"
+            : provider.hasKey
+              ? "Not tested"
+              : "No key";
+        status.append(dot, key);
+        test.onclick = async () => {
+          test.disabled = true;
+          key.textContent = "Testing…";
+          try {
+            const result = await desktop.testProvider(provider.id);
+            dot.style.background = result.ok
+              ? "var(--success)"
+              : "var(--error)";
+            key.textContent = result.detail;
+          } catch (error) {
+            dot.style.background = "var(--error)";
+            key.textContent = String(error);
+          } finally {
+            test.disabled = false;
+          }
+        };
+        const kind =
+          ssh || provider.origin === "ssh"
+            ? "ssh"
+            : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
+                .kind;
+        if (ssh) {
+          const port = sshStatus?.port ?? ssh.localPort;
+          subline.textContent =
+            ssh.mode === "existing"
+              ? `Existing tunnel · 127.0.0.1:${port}`
+              : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${ssh.host}:${ssh.remotePort}`;
+          key.textContent = sshStatusDetail(sshStatus);
+          status.setAttribute("role", "status");
+          dot.style.background =
+            sshStatus?.state === "connected"
+              ? "var(--success)"
+              : sshStatus?.state === "connecting"
+                ? "var(--warning)"
+                : sshStatus
+                  ? "var(--error)"
+                  : "var(--faint)";
+          test.disabled = !sshStatus?.port || sshStatus.state === "connecting";
+        } else if (provider.provider === "ollama") {
+          void desktop.ollamaStatus(provider.apiBase).then((result) => {
+            status.classList.toggle("off", result.models === null);
+            dot.style.background =
+              result.models === null ? "var(--error)" : "var(--success)";
+            key.textContent =
+              result.models === null
+                ? "Offline"
+                : `Connected · ${result.models.length} model${result.models.length === 1 ? "" : "s"}`;
+          });
+        }
+        subline.title = subline.textContent ?? "";
+        row.append(
+          element(
+            "span",
+            `server-badge ${kind}`,
+            {
+              local: "Local",
+              ssh: provider.originName ? `SSH·${provider.originName}` : "SSH",
+              remote: "Remote",
+              cloud: "Cloud",
+            }[kind],
+          ),
+          text,
+        );
+        if (!ssh) row.append(status);
+        if (ssh) {
+          const running = sshToggleLabel(sshStatus) === "Disconnect";
+          const toggle = element(
+            "button",
+            "button secondary small",
+            sshToggleLabel(sshStatus),
+          );
+          toggle.onclick = async () => {
+            toggle.disabled = true;
+            await desktop.setSshConnected(provider.id, !running);
+            await renderProviders();
+          };
+          row.append(toggle);
+        }
+        row.append(test, edit, remove);
+        if (ssh) row.append(status);
+        return row;
+      }),
   );
   const sshBox = byId("ssh-hosts");
-  const sshHosts = await desktop.sshHosts().catch(() => []);
+  const unregisteredHosts = sshHosts.filter((host) => !devices.has(host.host));
   sshBox.replaceChildren(
-    ...(sshHosts.length
+    ...(unregisteredHosts.length
       ? [
           element(
             "p",
             "hint",
             "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only. Add a machine with Ollama via SSH above.",
           ),
-          ...sshHosts.map((sshHost) => {
+          ...unregisteredHosts.map((sshHost) => {
             const row = element("div", "provider ssh-server");
             const label = element(
               "span",
