@@ -456,6 +456,7 @@ export function createHostApi(): HostApi {
     sshStatus: [] as (() => void)[],
   };
   let socket: WebSocket | undefined;
+  let chatFrameReloaded = false;
   let socketWorkspace = "";
   const pending = new Map<
     string,
@@ -688,6 +689,15 @@ export function createHostApi(): HostApi {
       activeId = workspaces[0]?.id ?? null;
     }
     if (activeId) localStorage.setItem("akho.activeWorkspace", activeId);
+    if (activeId && !chatFrameReloaded) {
+      chatFrameReloaded = true;
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      if (frame) {
+        frame.src = `/chat/?workspace=${encodeURIComponent(activeId)}&reload=${Date.now()}`;
+      }
+    }
     connectSocket();
     return state();
   }
