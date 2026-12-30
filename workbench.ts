@@ -104,7 +104,12 @@ import {
 import { parseArgvInput } from "./shellPanelInput";
 import {
   addProblem,
+  ansiSegments,
+  logSegments,
   matchProblemsInText,
+  problemCounts,
+  replaceProblemsBySource,
+  toolStatusProblems,
   type ProblemDiagnostic,
 } from "./problems";
 import { gitBadgeCount, refreshedGitDiff, renderGitPanel } from "./gitPanel";
@@ -2535,16 +2540,19 @@ async function renderOllamaRow() {
     const box = byId("ollama-edit");
     box.hidden = !box.hidden;
   };
-  row.replaceChildren(
-    element(
-      "span",
-      `server-badge ${kind}`,
-      kind === "local" ? "Local" : "Remote",
-    ),
-    text,
-    state,
-    test,
-    edit,
+  row.className = `server-row pc-row ${online ? (kind === "local" ? "local" : "connected") : "offline"}`;
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", `PC This PC, Ollama ${online ? "connected" : "offline"}`);
+  row.title = row.getAttribute("aria-label") ?? "";
+  row.replaceChildren(pcIcon(), text, state, test, edit);
+  let models = document.getElementById("ollama-models");
+  if (!models) {
+    models = element("div", "ollama-models");
+    models.id = "ollama-models";
+    row.after(models);
+  }
+  models.replaceChildren(
+    ...(online ? status.models!.map((name) => modelRowEl(name, "This PC")) : []),
   );
 }
 
@@ -2931,6 +2939,45 @@ function element<K extends keyof HTMLElementTagNameMap>(
   el.className = className;
   el.textContent = text;
   return el;
+}
+
+function pcIcon(cloud = false) {
+  const icon = element("span", "pc-icon");
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = cloud
+    ? '<svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.2 8.6 4.5 4.5 0 0 0 7 18z"/></svg>'
+    : '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+  return icon;
+}
+function modelIcon() {
+  const icon = element("span", "model-icon");
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML =
+    '<svg viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
+  return icon;
+}
+function pcRowEl(label: string, status: string, tone: string) {
+  const row = element("div", `provider pc-row ${tone}`);
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", tone === "cloud" ? `Cloud, ${status}` : `PC ${label}, ${status}`);
+  row.title = row.getAttribute("aria-label") ?? "";
+  row.dataset.deviceTone = tone;
+  const text = element("div", "provider-text");
+  text.append(
+    element("span", "provider-name", label),
+    element("span", "muted server-subline", status),
+  );
+  row.append(pcIcon(tone === "cloud"), text);
+  return row;
+}
+function modelRowEl(name: string, where: string) {
+  const row = element("div", "provider model-row");
+  row.setAttribute("aria-label", `Model ${name} on ${where}`);
+  row.title = `Model ${name} on ${where}`;
+  const text = element("div", "provider-text");
+  text.append(element("span", "provider-name", name));
+  row.append(modelIcon(), text);
+  return row;
 }
 
 function setOverlay(
@@ -3703,19 +3750,20 @@ async function renderProviders() {
         host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
     );
     const connected = Boolean(machine?.connected);
-    const row = element("div", "provider ssh-server");
+    const row = element("div", `provider ssh-server pc-row ${connected ? "connected" : "disconnected"}`);
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", `PC ${device}, SSH ${connected ? "connected" : "disconnected, no models"}`);
+    row.title = row.getAttribute("aria-label") ?? "";
+    row.dataset.deviceTone = connected ? "connected" : "disconnected";
     const text = element("div", "provider-text");
-    const badge = element("span", "ssh-badge", `>_ ${device}`);
-    badge.title = `SSH device ${device}`;
     text.append(
-      badge,
       element("span", "provider-name", device),
       element(
         "span",
         "muted server-subline",
         connected
-          ? `Connected · ${models.length} model${models.length === 1 ? "" : "s"}: ${models.map((m) => m.models.join(", ")).join(", ")}`
-          : "Disconnected · 0 models",
+          ? `SSH connected · ${models.reduce((n, m) => n + m.models.length, 0)} models`
+          : "SSH disconnected · 0 models",
       ),
     );
     const status = element("span", "server-status");
@@ -3784,21 +3832,23 @@ async function renderProviders() {
       for (const model of models) await desktop.removeProvider(model.id);
       await renderProviders();
     };
-    row.append(
-      element("span", "server-badge ssh", `SSH·${device}`),
-      text,
-      status,
-      toggle,
-      remove,
-    );
-    return row;
-  });
+    toggle.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${device}`);
+    toggle.title = toggle.getAttribute("aria-label") ?? "";
+    row.append(pcIcon(), text, status, toggle, remove);
+    return [
+      row,
+      ...(connected
+        ? models.flatMap((m) => m.models.map((name) => modelRowEl(name, device)))
+        : []),
+    ];
+  }).flat();
   const list = byId("provider-list");
+  const seenGroups = new Set<string>();
   list.replaceChildren(
     ...deviceCards,
     ...info.providers
       .filter((provider) => provider.origin !== "ssh")
-      .map((provider) => {
+      .flatMap((provider) => {
         const { ssh, sshStatus } = provider;
         const row = element("div", ssh ? "provider ssh-server" : "provider");
         const text = element("div", "provider-text");
@@ -3912,19 +3962,19 @@ async function renderProviders() {
           });
         }
         subline.title = subline.textContent ?? "";
-        row.append(
-          element(
-            "span",
-            `server-badge ${kind}`,
-            {
-              local: "Local",
-              ssh: provider.originName ? `SSH·${provider.originName}` : "SSH",
-              remote: "Remote",
-              cloud: "Cloud",
-            }[kind],
-          ),
-          text,
-        );
+        const isPc = Boolean(ssh);
+        if (isPc) {
+          row.className = `provider ssh-server pc-row ${sshStatus?.state === "connected" ? "connected" : sshStatus?.state === "offline" || sshStatus?.state === "failed" ? "offline" : "disconnected"}`;
+          row.setAttribute("role", "group");
+          row.setAttribute("aria-label", `PC ${provider.title}, SSH ${sshStatus?.state ?? "disconnected, no models"}`);
+          row.title = row.getAttribute("aria-label") ?? "";
+          row.append(pcIcon(), text);
+        } else {
+          row.classList.add("model-row");
+          row.setAttribute("aria-label", `Model ${provider.models.join(", ")} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
+          row.title = row.getAttribute("aria-label") ?? "";
+          row.append(modelIcon(), text);
+        }
         if (!ssh) row.append(status);
         if (ssh) {
           const running = sshToggleLabel(sshStatus) === "Disconnect";
@@ -3950,7 +4000,17 @@ async function renderProviders() {
         }
         row.append(test, edit, remove);
         if (ssh) row.append(status);
-        return row;
+        const group = ssh ? "" : kind === "cloud" || kind === "remote" ? "cloud" : "local";
+        if (group && !seenGroups.has(group)) {
+          seenGroups.add(group);
+          return [
+            group === "cloud"
+              ? pcRowEl("Cloud", "Hosted models", "cloud")
+              : pcRowEl("This PC", "Local, connected", "local"),
+            row,
+          ];
+        }
+        return [row];
       }),
   );
   const sshBox = byId("ssh-hosts");
@@ -3969,14 +4029,18 @@ async function renderProviders() {
             "hint",
             "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only. Add a machine with Ollama via SSH above.",
           ),
-          ...unregisteredHosts.map((sshHost) => {
-            const row = element("div", "provider ssh-server");
+          ...unregisteredHosts.flatMap((sshHost) => {
+            const row = element("div", `provider ssh-server pc-row ${sshHost.connected ? "connected" : "disconnected"}`);
+            row.setAttribute("role", "group");
+            row.setAttribute("aria-label", `PC ${sshHost.host}, SSH ${sshHost.connected ? "connected" : "disconnected, no models"}`);
+            row.title = row.getAttribute("aria-label") ?? "";
+            row.dataset.deviceTone = sshHost.connected ? "connected" : "disconnected";
             const label = element(
               "span",
               "",
               sshHost.connected
-                ? `${sshHost.host} · Connected · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
-                : `${sshHost.host} · Disconnected · 0 models`,
+                ? `${sshHost.host} · SSH connected · ${sshHost.models.length} models`
+                : `${sshHost.host} · SSH disconnected · 0 models`,
             );
             const toggle = element(
               "button",
@@ -4030,10 +4094,15 @@ async function renderProviders() {
               }
               await renderProviders();
             };
-            const badge = element("span", "ssh-badge", `>_ ${sshHost.host}`);
-            badge.title = `SSH device ${sshHost.host}`;
-            row.append(badge, label, toggle);
-            return row;
+            toggle.setAttribute("aria-label", `${sshHost.connected ? "Disconnect" : "Connect"} ${sshHost.host}`);
+            toggle.title = toggle.getAttribute("aria-label") ?? "";
+            row.append(pcIcon(), label, toggle);
+            return [
+              row,
+              ...(sshHost.connected
+                ? sshHost.models.map((name: string) => modelRowEl(name, sshHost.host))
+                : []),
+            ];
           }),
         ]
       : []),
@@ -4490,6 +4559,10 @@ function renderGit() {
   const count = gitBadgeCount(gitState);
   badge.hidden = count === 0;
   badge.textContent = String(count);
+  badge.parentElement?.parentElement?.setAttribute(
+    "aria-label",
+    count ? `Source Control, ${count} changes` : "Source Control",
+  );
   if (gitState?.isRepo) {
     const branch = byId("branch");
     branch.hidden = false;
@@ -4736,8 +4809,17 @@ async function refreshLogs(scrollToEnd = false) {
   const atEnd =
     scrollToEnd ||
     output.scrollTop + output.clientHeight >= output.scrollHeight - 40;
-  if (output.textContent !== text) {
-    output.textContent = text;
+  if (output.dataset.rawText !== text) {
+    output.dataset.rawText = text;
+    output.replaceChildren(
+      ...text.split("\n").flatMap((line, index, lines) => [
+        ...logSegments(line).map((segment) => {
+          const span = element("span", segment.className, segment.text);
+          return span;
+        }),
+        ...(index < lines.length - 1 ? [document.createTextNode("\n")] : []),
+      ]),
+    );
   }
   if (atEnd) {
     output.scrollTop = output.scrollHeight;
@@ -4854,7 +4936,7 @@ function allProblems(): ProblemDiagnostic[] {
 function updateProblemsBadge() {
   const badge = document.getElementById("problems-badge");
   if (!badge) return;
-  const count = allProblems().length;
+  const count = problemCounts(allProblems()).actionable;
   badge.textContent = count ? String(count) : "";
   badge.hidden = count === 0;
   const tab = document.querySelector('[data-panel="problems"]');
@@ -4869,11 +4951,12 @@ function renderProblems() {
   const summary = byId("problems-summary");
   const detail = byId("problems-detail");
   const problems = allProblems();
-  const errors = problems.filter((item) => item.severity === "error").length;
-  const warnings = problems.filter((item) => item.severity === "warning").length;
-  summary.textContent = problems.length
-    ? `${problems.length} problems, ${errors} errors, ${warnings} warnings`
-    : "No problems detected";
+  const { errors, warnings, info, actionable } = problemCounts(problems);
+  summary.textContent = actionable
+    ? `${actionable} problems, ${errors} errors, ${warnings} warnings${info ? `, ${info} info` : ""}`
+    : info
+      ? `No problems detected, ${info} info`
+      : "No problems detected";
   detail.textContent = selectedProblemDetail;
   detail.hidden = !selectedProblemDetail;
   if (!problems.length) {
@@ -4891,15 +4974,34 @@ function renderProblems() {
     const row = element("button", "problem-row");
     row.type = "button";
     row.dataset.source = problem.source;
-    const location = problem.file
-      ? `${problem.file}${problem.line ? `:${problem.line}` : ""}${problem.column ? `:${problem.column}` : ""}`
-      : problem.source;
-    row.append(
-      element("span", `problem-severity ${problem.severity}`, problem.severity),
-      element("span", "problem-source", problem.source),
-      element("span", "problem-file", location),
-      element("span", "problem-message", problem.message),
+    row.classList.add(`problem-${problem.severity}`);
+    row.setAttribute(
+      "aria-label",
+      `${problem.severity} from ${problem.source}: ${problem.message}`,
     );
+    row.append(
+      element(
+        "span",
+        `problem-severity ${problem.severity}`,
+        `${problem.severity === "error" ? "⛔" : problem.severity === "warning" ? "⚠" : "ℹ"} ${problem.severity}`,
+      ),
+      element("span", "problem-source", problem.source),
+    );
+    if (problem.file) {
+      row.append(
+        element("span", "problem-file", problem.file),
+        ...(problem.line
+          ? [
+              element(
+                "span",
+                "problem-location",
+                `:${problem.line}${problem.column ? `:${problem.column}` : ""}`,
+              ),
+            ]
+          : []),
+      );
+    }
+    row.append(element("span", "problem-message", problem.message));
     row.title = problem.detail || problem.message;
     row.onclick = async () => {
       selectedProblemDetail = [
@@ -5030,12 +5132,27 @@ function wirePanel() {
   setInterval(() => {
     if (openPanel === "logs") void refreshLogs();
   }, 3000);
+  const refreshToolStatus = async () => {
+    try {
+      const status = await desktop.toolsStatus();
+      runtimeProblems = replaceProblemsBySource(
+        runtimeProblems,
+        ["CodeReview", "GitHubMCP"],
+        toolStatusProblems(status),
+      );
+      updateProblemsBadge();
+      if (openPanel === "problems") renderProblems();
+    } catch {}
+  };
+  void refreshToolStatus();
+  setInterval(() => void refreshToolStatus(), 4000);
 }
 
 interface TerminalSession {
   id: string;
   name: string;
   pane: HTMLPreElement;
+  rawText: string;
   offset: number;
   exited: boolean;
   polling?: boolean;
@@ -5097,6 +5214,16 @@ function layoutTerminals() {
   }
 }
 
+function renderTerminal(session: TerminalSession) {
+  session.pane.replaceChildren(
+    ...ansiSegments(session.rawText).map((segment) => {
+      const span = element("span", segment.className, segment.text);
+      if (segment.style) span.setAttribute("style", segment.style);
+      return span;
+    }),
+  );
+}
+
 async function pollTerminal(session: TerminalSession) {
   if (session.polling) return;
   session.polling = true;
@@ -5108,9 +5235,8 @@ async function pollTerminal(session: TerminalSession) {
         session.pane.scrollTop + session.pane.clientHeight >=
         session.pane.scrollHeight - 40;
       const chunk = stripAnsi(result.data);
-      session.pane.textContent = (
-        (session.pane.textContent ?? "") + chunk
-      ).slice(-200000);
+      session.rawText = (session.rawText + result.data).slice(-200000);
+      renderTerminal(session);
       for (const problem of matchProblemsInText(chunk)) {
         ingestProblem(problem);
       }
@@ -5118,7 +5244,8 @@ async function pollTerminal(session: TerminalSession) {
     }
     if (result.exited !== null && !session.exited) {
       session.exited = true;
-      session.pane.textContent += `\n[process exited ${result.exited}]\n`;
+      session.rawText += `\n\x1b[33m[process exited ${result.exited}]\x1b[0m\n`;
+      renderTerminal(session);
     }
   } catch {
     // Session gone after kill or workspace switch.
@@ -5140,6 +5267,7 @@ async function newTerminal() {
     id,
     name: `bash ${terminalCounter}`,
     pane,
+    rawText: "",
     offset: 0,
     exited: false,
   };
