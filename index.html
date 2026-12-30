@@ -183,7 +183,7 @@
               Hide
             </button>
             <span id="review-file"></span>
-            <select id="review-file-list" aria-label="Pending review files"></select>
+            <select id="review-file-list" name="review-file-list" autocomplete="off" aria-label="Pending review files"></select>
             <span id="review-stats"></span>
             <span id="review-change" role="status"></span>
             <button
@@ -335,7 +335,7 @@
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 1.5 14 13H2zM8 5.5v3.5m0 2v.1" />
               </svg>
-              Problems
+              Problems <span id="problems-badge" class="problems-badge" hidden></span>
             </button>
             <button
               type="button"
@@ -398,9 +398,14 @@
         >
           <div class="problem-head">
             <span id="problems-summary" class="muted"
-              >No problems in open files</span
+              >No problems detected</span
             >
+            <div class="spacer"></div>
+            <button type="button" id="problems-clear" class="button secondary small">
+              Clear
+            </button>
           </div>
+          <pre id="problems-detail" class="problems-detail" hidden></pre>
           <div
             id="problems-list"
             class="problems-list"
@@ -446,13 +451,15 @@
           </button>
           <h1 id="settings-title">Settings</h1>
           <label for="config-profile" class="settings-label">Config</label>
-          <select id="config-profile" title="Config"></select>
+          <select id="config-profile" name="config-profile" autocomplete="off" title="Config"></select>
           <div class="spacer"></div>
           <label for="settings-search" class="visually-hidden"
             >Search settings</label
           >
           <input
             id="settings-search"
+            name="settings-search"
+            autocomplete="off"
             type="search"
             placeholder="Search settings"
             spellcheck="false"
@@ -612,6 +619,8 @@
                   <form id="ollama-form" class="row">
                     <input
                       id="ollama-url"
+                      name="ollama-url"
+                      autocomplete="url"
                       type="text"
                       spellcheck="false"
                       placeholder="http://localhost:11434"
@@ -650,7 +659,7 @@
                     <fieldset id="ssh-fields" hidden disabled>
                       <label
                         >Connection
-                        <select id="ssh-mode">
+                        <select id="ssh-mode" name="ssh-mode" autocomplete="off">
                           <option value="managed">
                             Connect to running Ollama
                           </option>
@@ -666,6 +675,8 @@
                         >Connection name <span class="muted">optional</span>
                         <input
                           id="ssh-name"
+                          name="ssh-name"
+                          autocomplete="off"
                           type="text"
                           placeholder="Defaults to SSH host"
                         />
@@ -676,6 +687,8 @@
                           <span class="muted">user@host or alias</span>
                           <input
                             id="ssh-host"
+                            name="ssh-host"
+                            autocomplete="off"
                             type="text"
                             spellcheck="false"
                             placeholder="user@gpu-server"
@@ -686,6 +699,8 @@
                           >SSH port <span class="muted">optional</span>
                           <input
                             id="ssh-port"
+                            name="ssh-port"
+                            autocomplete="off"
                             type="number"
                             min="1"
                             max="65535"
@@ -699,6 +714,8 @@
                           >
                           <input
                             id="ssh-remote"
+                            name="ssh-remote"
+                            autocomplete="off"
                             type="number"
                             min="1"
                             max="65535"
@@ -711,7 +728,7 @@
                           <span class="muted"
                             >on this machine, automatic is fine</span
                           >
-                          <select id="ssh-port-mode">
+                          <select id="ssh-port-mode" name="ssh-port-mode" autocomplete="off">
                             <option value="auto">Automatic</option>
                             <option value="manual">Manual</option>
                           </select>
@@ -721,6 +738,8 @@
                         >Local port
                         <input
                           id="ssh-local"
+                          name="ssh-local"
+                          autocomplete="off"
                           type="number"
                           min="1"
                           max="65535"
@@ -740,7 +759,7 @@
                     </fieldset>
                     <label id="provider-kind-label"
                       >Provider
-                      <select id="provider-kind">
+                      <select id="provider-kind" name="provider-kind" autocomplete="off">
                         <option value="openai">OpenAI</option>
                         <option value="ollama" hidden>Ollama</option>
                         <option value="ssh" hidden>Ollama over SSH</option>
@@ -759,6 +778,8 @@
                       >Models <span class="muted">comma separated</span>
                       <input
                         id="provider-models"
+                        name="provider-models"
+                        autocomplete="off"
                         type="text"
                         spellcheck="false"
                         placeholder="gpt-5-mini"
@@ -769,6 +790,7 @@
                       >API key
                       <input
                         id="provider-key"
+                        name="provider-key"
                         type="password"
                         autocomplete="off"
                         placeholder="sk-..."
@@ -778,13 +800,15 @@
                       >Endpoint <span class="muted">optional</span>
                       <input
                         id="provider-base"
+                        name="provider-base"
+                        autocomplete="url"
                         type="text"
                         spellcheck="false"
                         placeholder="https://api.example.com/v1"
                       />
                     </label>
                     <label id="provider-clear-key-label" hidden>
-                      <input id="provider-clear-key" type="checkbox" />
+                      <input id="provider-clear-key" name="provider-clear-key" autocomplete="off" type="checkbox" />
                       Remove stored key
                     </label>
                     <div class="row end">
@@ -823,22 +847,28 @@
                 <h2>Default model for each task</h2>
                 <div class="task-models">
                   <label
-                    >Chat and agent<select data-role="chat"></select
+                    >Chat and agent<select id="model-role-chat" name="model-role-chat" autocomplete="off" data-role="chat"></select
                   ></label>
                   <label
-                    >Edit and apply<select data-role="edit"></select
+                    >Edit and apply<select id="model-role-edit" name="model-role-edit" autocomplete="off" data-role="edit"></select
                   ></label>
                   <label
-                    >Autocomplete<select data-role="autocomplete"></select
+                    >Autocomplete<select id="model-role-autocomplete" name="model-role-autocomplete" autocomplete="off" data-role="autocomplete"></select
                   ></label>
                   <label
                     >Codebase search (embeddings)<select
+                      id="model-role-embed"
+                      name="model-role-embed"
+                      autocomplete="off"
                       data-role="embed"
                     ></select
                   ></label>
                   <label
                     title="When the chat model cannot see images, this model looks at images and PDF pages for it and describes them in text"
                     >Image description<select
+                      id="model-role-image-description"
+                      name="model-role-image-description"
+                      autocomplete="off"
                       data-role="imageDescription"
                     ></select
                   ></label>
@@ -873,6 +903,8 @@
                   >
                   <input
                     id="compact-threshold"
+                    name="compact-threshold"
+                    autocomplete="off"
                     type="range"
                     min="50"
                     max="95"
@@ -947,6 +979,8 @@
       <div class="palette" role="dialog" aria-label="Command palette">
         <input
           id="palette-input"
+          name="palette-input"
+          autocomplete="off"
           type="text"
           spellcheck="false"
           placeholder="Type a command or folder name"
@@ -970,11 +1004,11 @@
         <p id="folder-browser-note" class="folder-browser-note"></p>
         <nav id="folder-browser-breadcrumb" aria-label="Folder breadcrumb"></nav>
         <div class="folder-browser-pathrow">
-          <input id="folder-browser-input" type="text" spellcheck="false" aria-label="Host folder path" placeholder="/home/you/project" />
+          <input id="folder-browser-input" name="folder-browser-input" autocomplete="off" type="text" spellcheck="false" aria-label="Host folder path" placeholder="/home/you/project" />
           <button type="button" id="folder-browser-go" class="button secondary">Go</button>
         </div>
         <div class="folder-browser-toolbar">
-          <input id="folder-browser-filter" type="search" spellcheck="false" aria-label="Filter this folder" placeholder="Filter this folder" />
+          <input id="folder-browser-filter" name="folder-browser-filter" autocomplete="off" type="search" spellcheck="false" aria-label="Filter this folder" placeholder="Filter this folder" />
           <div class="folder-browser-view" role="group" aria-label="View">
             <button type="button" id="folder-browser-view-list" aria-pressed="true" title="List view">List</button>
             <button type="button" id="folder-browser-view-grid" aria-pressed="false" title="Grid view">Grid</button>

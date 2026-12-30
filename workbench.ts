@@ -102,6 +102,11 @@ import {
   filterWorkspaceFiles,
 } from "./searchSettings";
 import { parseArgvInput } from "./shellPanelInput";
+import {
+  addProblem,
+  matchProblemsInText,
+  type ProblemDiagnostic,
+} from "./problems";
 import { gitBadgeCount, refreshedGitDiff, renderGitPanel } from "./gitPanel";
 import {
   mountEditorGroupLayout,
@@ -127,14 +132,26 @@ const desktop = createHostApi();
 const byId = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
-void [css, html, json];
+json.jsonDefaults.setDiagnosticsOptions({ validate: true });
+css.cssDefaults.setDiagnosticsOptions({ validate: true });
+css.scssDefaults.setDiagnosticsOptions({ validate: true });
+css.lessDefaults.setDiagnosticsOptions({ validate: true });
+void html;
 for (const defaults of [
   typescript.typescriptDefaults,
   typescript.javascriptDefaults,
 ]) {
   defaults.setDiagnosticsOptions({
-    noSemanticValidation: true,
-    noSyntaxValidation: true,
+    noSemanticValidation: false,
+    noSyntaxValidation: false,
+  });
+  defaults.setCompilerOptions({
+    ...defaults.getCompilerOptions(),
+    allowJs: true,
+    checkJs: false,
+    strict: false,
+    noEmit: true,
+    skipLibCheck: true,
   });
   defaults.setModeConfiguration({
     ...defaults.modeConfiguration,
@@ -144,7 +161,7 @@ for (const defaults of [
     rename: false,
     codeActions: false,
     documentRangeFormattingEdits: false,
-    diagnostics: false,
+    diagnostics: true,
   });
 }
 
@@ -1495,6 +1512,10 @@ function askGentleInput(
     dismiss.setAttribute("aria-label", "Dismiss");
     head.append(text, dismiss);
     const input = element("input", "gentle-card-input");
+    input.id = "gentle-card-input";
+    input.name = "gentle-card-input";
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", title);
     input.value = initial;
     const actions = element("div", "gentle-card-actions");
     const settle = (value: string | null) => {
@@ -3024,12 +3045,12 @@ function renderFolderEntries() {
       };
       item.onclick = select;
       item.ondblclick = () => {
-        if (entry.isDir) void openFolderEntry(entry.path);
+        if (entry.isDir) void showOpenFolder(entry.path);
       };
       item.onkeydown = (event) => {
         if (event.key === "Enter" && entry.isDir) {
           event.preventDefault();
-          void openFolderEntry(entry.path);
+          void showOpenFolder(entry.path);
         } else if (event.key === " ") {
           event.preventDefault();
           select();
@@ -3050,8 +3071,12 @@ function cancelOpenFolder() {
   closeOverlays();
 }
 
-async function showOpenFolder(path = "") {
+async function showOpenFolder(path?: string) {
   byId("file-menu").hidden = true;
+  if (path === undefined) {
+    const shown = document.getElementById("workspace-path")?.textContent?.trim();
+    path = shown && shown.startsWith("/") ? shown : "";
+  }
   if (byId("folder-browser").hidden) {
     folderBrowserPreviousHeading = byId("workspace-name").textContent;
   }
@@ -3070,7 +3095,7 @@ async function showOpenFolder(path = "") {
     const depth = listing.path.split("/").filter(Boolean).length;
     note.textContent =
       (depth <= 1 ? "System folder. " : "") +
-      "The agent can write in the opened folder wherever your OS user can. Only open folders you trust. Single click selects, double-click opens.";
+      "The agent can write in the opened folder wherever your OS user can. Only open folders you trust. Single click selects, double-click browses into a folder, Open this folder opens the selected or current folder.";
     note.title = listing.warning ?? "";
     renderFolderBreadcrumb(listing.path);
     renderFolderEntries();
@@ -3377,6 +3402,9 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
           : `${model} limits (optional)`,
       );
       const context = document.createElement("input");
+      context.id = `provider-model-context-${model.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      context.name = context.id;
+      context.autocomplete = "off";
       context.type = "number";
       context.min = "256";
       context.max = String(Number.MAX_SAFE_INTEGER);
@@ -3385,6 +3413,9 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
       context.value = values[model].contextLength;
       context.setAttribute("aria-label", `${model} context length`);
       const max = document.createElement("input");
+      max.id = `provider-model-max-${model.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      max.name = max.id;
+      max.autocomplete = "off";
       max.type = "number";
       max.min = "256";
       max.max = "262144";
@@ -3542,6 +3573,17 @@ async function renderProviders() {
             sshPort: machine.sshPort,
             remotePort: machine.remotePort,
           });
+          if (!connected && !result.connected) {
+            const subline = text.querySelector(".server-subline");
+            if (subline) {
+              subline.textContent =
+                result.error ??
+                result.message ??
+                `${machine.host} did not connect.`;
+            }
+            toggle.disabled = false;
+            return;
+          }
           if (!result.connected) {
             for (const model of models) await desktop.removeProvider(model.id);
           }
@@ -3559,9 +3601,17 @@ async function renderProviders() {
             });
           }
         }
-      } finally {
-        await renderProviders();
+      } catch (error) {
+        const subline = text.querySelector(".server-subline");
+        if (subline) {
+          subline.textContent = String(
+            (error as Error)?.message ?? error,
+          );
+        }
+        toggle.disabled = false;
+        return;
       }
+      await renderProviders();
     };
     const remove = element("button", "button secondary small", "Remove");
     remove.onclick = async () => {
@@ -3719,7 +3769,15 @@ async function renderProviders() {
           );
           toggle.onclick = async () => {
             toggle.disabled = true;
-            await desktop.setSshConnected(provider.id, !running);
+            try {
+              await desktop.setSshConnected(provider.id, !running);
+            } catch (error) {
+              status.textContent = String(
+                (error as Error)?.message ?? error,
+              );
+              toggle.disabled = false;
+              return;
+            }
             await renderProviders();
           };
           row.append(toggle);
@@ -3781,6 +3839,11 @@ async function renderProviders() {
                   toggle.disabled = false;
                   return;
                 }
+                if (!sshHost.connected && !result.connected) {
+                  label.textContent = `${sshHost.host} \u00b7 ${result.error ?? result.message ?? "did not connect."}`;
+                  toggle.disabled = false;
+                  return;
+                }
                 if (result.connected && result.ollamaUrl) {
                   await desktop.saveProvider({
                     title: sshHost.host,
@@ -3796,6 +3859,8 @@ async function renderProviders() {
                 }
               } catch (error) {
                 label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
+                toggle.disabled = false;
+                return;
               }
               await renderProviders();
             };
@@ -4503,68 +4568,227 @@ function wirePlanPanelBody(
   }
 }
 
+let runtimeProblems: ProblemDiagnostic[] = [];
+let selectedProblemDetail = "";
+
+function ingestProblem(problem: ProblemDiagnostic) {
+  const matched =
+    problem.source === "Tool" || problem.source === "Console"
+      ? matchProblemsInText(problem.detail || problem.message)
+      : [];
+  let next = runtimeProblems;
+  for (const item of matched) next = addProblem(next, item);
+  next = addProblem(next, problem);
+  if (next !== runtimeProblems) {
+    runtimeProblems = next;
+    updateProblemsBadge();
+    if (openPanel === "problems") renderProblems();
+  }
+}
+
+function markerProblems(): ProblemDiagnostic[] {
+  return tabs.flatMap((tab) =>
+    monaco.editor.getModelMarkers({ resource: tab.model.uri }).map((marker) => ({
+      source:
+        marker.source === "ts" ||
+        marker.source === "typescript" ||
+        (marker.code !== undefined &&
+          /^\d+$/.test(
+            typeof marker.code === "string"
+              ? marker.code
+              : String(marker.code.value),
+          ))
+          ? "Type"
+          : marker.source
+            ? marker.source
+            : "Lint",
+      severity:
+        marker.severity === monaco.MarkerSeverity.Error
+          ? ("error" as const)
+          : marker.severity === monaco.MarkerSeverity.Warning
+            ? ("warning" as const)
+            : ("info" as const),
+      message: marker.code
+        ? `${typeof marker.code === "string" ? marker.code : marker.code.value}: ${marker.message}`
+        : marker.message,
+      file: tab.path,
+      line: marker.startLineNumber,
+      column: marker.startColumn,
+      detail: `${tab.path}:${marker.startLineNumber}:${marker.startColumn} ${marker.message}`,
+    })),
+  );
+}
+
+function allProblems(): ProblemDiagnostic[] {
+  const rank = (severity: ProblemDiagnostic["severity"]) =>
+    severity === "error" ? 0 : severity === "warning" ? 1 : 2;
+  return [...markerProblems(), ...runtimeProblems].sort(
+    (a, b) => rank(a.severity) - rank(b.severity) || (b.at ?? 0) - (a.at ?? 0),
+  );
+}
+
+function updateProblemsBadge() {
+  const badge = document.getElementById("problems-badge");
+  if (!badge) return;
+  const count = allProblems().length;
+  badge.textContent = count ? String(count) : "";
+  badge.hidden = count === 0;
+  const tab = document.querySelector('[data-panel="problems"]');
+  tab?.setAttribute(
+    "aria-label",
+    count ? `Problems, ${count} problems` : "Problems, no problems",
+  );
+}
+
 function renderProblems() {
   const list = byId("problems-list");
   const summary = byId("problems-summary");
-  const markers = tabs.flatMap((tab) =>
-    monaco.editor
-      .getModelMarkers({ resource: tab.model.uri })
-      .map((marker) => ({
-        path: tab.path,
-        marker,
-      })),
-  );
-  const severityRank = (severity: monaco.MarkerSeverity) =>
-    severity === monaco.MarkerSeverity.Error
-      ? 0
-      : severity === monaco.MarkerSeverity.Warning
-        ? 1
-        : severity === monaco.MarkerSeverity.Info
-          ? 2
-          : 3;
-  markers.sort(
-    (a, b) => severityRank(a.marker.severity) - severityRank(b.marker.severity),
-  );
-  const counts = {
-    errors: markers.filter(
-      (item) => item.marker.severity === monaco.MarkerSeverity.Error,
-    ).length,
-    warnings: markers.filter(
-      (item) => item.marker.severity === monaco.MarkerSeverity.Warning,
-    ).length,
-  };
-  summary.textContent = markers.length
-    ? `${markers.length} problems, ${counts.errors} errors, ${counts.warnings} warnings`
-    : "No problems in open files";
-  const rows = markers.slice(0, 200).map(({ path, marker }) => {
+  const detail = byId("problems-detail");
+  const problems = allProblems();
+  const errors = problems.filter((item) => item.severity === "error").length;
+  const warnings = problems.filter((item) => item.severity === "warning").length;
+  summary.textContent = problems.length
+    ? `${problems.length} problems, ${errors} errors, ${warnings} warnings`
+    : "No problems detected";
+  detail.textContent = selectedProblemDetail;
+  detail.hidden = !selectedProblemDetail;
+  if (!problems.length) {
+    list.replaceChildren(
+      element(
+        "div",
+        "problems-empty",
+        "No problems in open files, tools, console, CSP, or runtime.",
+      ),
+    );
+    updateProblemsBadge();
+    return;
+  }
+  const rows = problems.slice(0, 200).map((problem) => {
     const row = element("button", "problem-row");
     row.type = "button";
-    const severity =
-      marker.severity === monaco.MarkerSeverity.Error
-        ? "error"
-        : marker.severity === monaco.MarkerSeverity.Warning
-          ? "warning"
-          : "info";
+    row.dataset.source = problem.source;
+    const location = problem.file
+      ? `${problem.file}${problem.line ? `:${problem.line}` : ""}${problem.column ? `:${problem.column}` : ""}`
+      : problem.source;
     row.append(
-      element("span", `problem-severity ${severity}`, severity),
-      element("span", "problem-file", `${path}:${marker.startLineNumber}`),
-      element("span", "problem-message", marker.message),
+      element("span", `problem-severity ${problem.severity}`, problem.severity),
+      element("span", "problem-source", problem.source),
+      element("span", "problem-file", location),
+      element("span", "problem-message", problem.message),
     );
-    row.title = marker.message;
-    row.onclick = () => {
-      const tab = tabs.find((candidate) => candidate.path === path);
-      if (!tab) return;
-      activate(tab);
-      editor?.setPosition({
-        lineNumber: marker.startLineNumber,
-        column: marker.startColumn,
-      });
-      editor?.revealLineInCenter(marker.startLineNumber);
-      editor?.focus();
+    row.title = problem.detail || problem.message;
+    row.onclick = async () => {
+      selectedProblemDetail = [
+        `${problem.source} ${problem.severity}: ${problem.message}`,
+        problem.file
+          ? `File: ${problem.file}${problem.line ? ` line ${problem.line}` : ""}${problem.column ? ` column ${problem.column}` : ""}`
+          : "",
+        problem.at ? `Time: ${new Date(problem.at).toLocaleTimeString()}` : "",
+        problem.detail && problem.detail !== problem.message
+          ? problem.detail
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      renderProblems();
+      if (!problem.file) return;
+      await openFile(problem.file);
+      if (problem.line && editor?.getModel()) {
+        editor.setPosition({
+          lineNumber: problem.line,
+          column: problem.column ?? 1,
+        });
+        editor.revealLineInCenter(problem.line);
+        editor.focus();
+      }
     };
     return row;
   });
   list.replaceChildren(...rows);
+  updateProblemsBadge();
+}
+
+function installProblemCapture() {
+  window.addEventListener("error", (event) => {
+    ingestProblem({
+      source: "Runtime",
+      severity: "error",
+      message: event.message || "Runtime error",
+      file: event.filename || undefined,
+      line: event.lineno || undefined,
+      column: event.colno || undefined,
+      detail: event.error instanceof Error ? event.error.stack : undefined,
+    });
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    ingestProblem({
+      source: "Runtime",
+      severity: "error",
+      message: `Unhandled rejection: ${String(event.reason).slice(0, 500)}`,
+      detail:
+        event.reason instanceof Error ? event.reason.stack : String(event.reason),
+    });
+  });
+  document.addEventListener("securitypolicyviolation", (event) => {
+    ingestProblem({
+      source: "CSP",
+      severity: "error",
+      message: `CSP violation: ${event.violatedDirective} blocked ${event.blockedURI || "inline"}`,
+      file: event.sourceFile || undefined,
+      line: event.lineNumber || undefined,
+      column: event.columnNumber || undefined,
+      detail: event.originalPolicy,
+    });
+  });
+  for (const level of ["error", "warn"] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      ingestProblem({
+        source: "Console",
+        severity: level === "error" ? "error" : "warning",
+        message: args.map(String).join(" ").slice(0, 500),
+        detail: args.map(String).join("\n"),
+      });
+      original(...args);
+    };
+  }
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data as {
+      type?: string;
+      diagnostic?: ProblemDiagnostic;
+    };
+    if (data?.type === "akho/diagnostic" && data.diagnostic?.message) {
+      ingestProblem(data.diagnostic);
+    }
+  });
+  let editorFieldCounter = 0;
+  const tagEditorFields = () => {
+    for (const field of document.querySelectorAll<HTMLTextAreaElement>(
+      ".monaco-editor textarea",
+    )) {
+      if (!field.id) {
+        editorFieldCounter += 1;
+        field.id = `editor-input-${editorFieldCounter}`;
+      }
+      if (!field.name) field.name = field.id;
+      if (!field.getAttribute("autocomplete")) {
+        field.setAttribute("autocomplete", "off");
+      }
+      if (!field.getAttribute("aria-label")) {
+        field.setAttribute("aria-label", "Editor input");
+      }
+    }
+  };
+  tagEditorFields();
+  new MutationObserver(tagEditorFields).observe(document.body, {
+    childList: true,
+    subtree: true,
+  });
+  monaco.editor.onDidChangeMarkers(() => {
+    updateProblemsBadge();
+    if (openPanel === "problems") renderProblems();
+  });
 }
 
 function wirePanel() {
@@ -4572,6 +4796,11 @@ function wirePanel() {
     tab.onclick = () => togglePanel(tab.dataset.panel as PanelTab);
   }
   byId("panel-close").onclick = () => showPanel(null);
+  byId("problems-clear").onclick = () => {
+    runtimeProblems = [];
+    selectedProblemDetail = "";
+    renderProblems();
+  };
   byId("logs-copy").onclick = () => void desktop.copyLogs();
   byId("logs-save").onclick = () => void desktop.saveLogs();
   setInterval(() => {
@@ -4654,9 +4883,13 @@ async function pollTerminal(session: TerminalSession) {
       const atEnd =
         session.pane.scrollTop + session.pane.clientHeight >=
         session.pane.scrollHeight - 40;
+      const chunk = stripAnsi(result.data);
       session.pane.textContent = (
-        (session.pane.textContent ?? "") + stripAnsi(result.data)
+        (session.pane.textContent ?? "") + chunk
       ).slice(-200000);
+      for (const problem of matchProblemsInText(chunk)) {
+        ingestProblem(problem);
+      }
       if (atEnd) session.pane.scrollTop = session.pane.scrollHeight;
     }
     if (result.exited !== null && !session.exited) {
@@ -5325,6 +5558,7 @@ async function init() {
   wirePalette();
   wireShellPanel();
   wirePanel();
+installProblemCapture();
   wireExplorerOperations();
   monaco.editor.onDidChangeMarkers(() => {
     if (openPanel === "problems") renderProblems();

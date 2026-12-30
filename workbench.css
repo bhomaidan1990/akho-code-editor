@@ -3411,3 +3411,37 @@ html {
 #folder-browser-list.grid .folder-entry-meta { display: none; }
 
 .workspace-path{display:block;flex-basis:100%;font-size:11px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.problems-badge {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--error);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.problem-source {
+  flex: none;
+  width: 52px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.problems-empty {
+  padding: 12px 8px;
+  color: var(--muted);
+}
+.problems-detail {
+  max-height: 110px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text-soft);
+  font: 11px var(--font-mono);
+  white-space: pre-wrap;
+}

@@ -66,3 +66,23 @@ test("workspace tab is not in top bar, workspace is in explorer", () => {
   assert.match(index, /id="workspace-name"/);
   assert.doesNotMatch(css, /\.project-tab/);
 });
+
+test("open folder double-click browses into host folders", () => {
+  assert.match(workbench, /item\.ondblclick = \(\) => \{\s*if \(entry\.isDir\) void showOpenFolder\(entry\.path\);/);
+  assert.doesNotMatch(workbench, /ondblclick[\s\S]{0,120}openFolderEntry/);
+  assert.match(workbench, /double-click browses into a folder/);
+});
+
+test("every shell form field has unique id, name and autocomplete", () => {
+  const fields = [...index.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)].map((m) => m[0]);
+  assert.ok(fields.length > 20);
+  const ids = new Set<string>();
+  for (const field of fields) {
+    const id = field.match(/\bid="([^"]+)"/)?.[1];
+    assert.ok(id, field);
+    assert.ok(!ids.has(id), id);
+    ids.add(id);
+    assert.match(field, /\bname="[^"]+"/, field);
+    assert.match(field, /\bautocomplete="[^"]+"/, field);
+  }
+});
