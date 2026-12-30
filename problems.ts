@@ -86,3 +86,42 @@ export function matchProblemsInText(
   }
   return problems;
 }
+
+export interface ToolStatus {
+  codeReview?: { state: string; detail: string; workspace?: string };
+  github?: { state: string; detail: string; repo?: { owner: string; repo: string } | null };
+}
+
+export function toolStatusProblems(status: ToolStatus): ProblemDiagnostic[] {
+  const problems: ProblemDiagnostic[] = [];
+  if (status.codeReview) {
+    problems.push({
+      source: "CodeReview",
+      severity:
+        status.codeReview.state === "error"
+          ? "error"
+          : status.codeReview.state === "indexing"
+            ? "warning"
+            : "info",
+      message: `code-review-graph ${status.codeReview.state}: ${status.codeReview.detail}`,
+      detail: status.codeReview.detail,
+    });
+  }
+  if (status.github) {
+    problems.push({
+      source: "GitHubMCP",
+      severity: status.github.state === "error" ? "error" : "info",
+      message: `GitHub MCP ${status.github.state}: ${status.github.detail}`,
+      detail: status.github.detail,
+    });
+  }
+  return problems;
+}
+
+export function replaceProblemsBySource(
+  problems: ProblemDiagnostic[],
+  sources: string[],
+  next: ProblemDiagnostic[],
+): ProblemDiagnostic[] {
+  return [...problems.filter((p) => !sources.includes(p.source)), ...next];
+}

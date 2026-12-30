@@ -43,7 +43,7 @@ test("mode selector lives in chatbox, not topbar", () => {
 });
 
 test("disconnected SSH publishes zero models", () => {
-  assert.match(workbench, /Disconnected · 0 models/);
+  assert.match(workbench, /SSH disconnected · 0 models/);
   assert.match(workbench, /const stale = info\.providers\.filter/);
   assert.match(workbench, /host\.connected/);
 });

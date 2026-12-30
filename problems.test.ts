@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addProblem, matchProblemsInText } from "./problems.ts";
+import { addProblem, matchProblemsInText, replaceProblemsBySource, toolStatusProblems } from "./problems.ts";
 
 describe("problems", () => {
   it("matches tsc and lint output with file and line", () => {
@@ -19,6 +19,24 @@ describe("problems", () => {
     assert.equal(matched[1].source, "Lint");
     assert.equal(matched[1].severity, "warning");
     assert.equal(matched[1].line, 10);
+  });
+
+  it("tool status becomes Problems entries and replaces by source", () => {
+    const next = toolStatusProblems({
+      codeReview: { state: "indexing", detail: "indexing ws" },
+      github: { state: "error", detail: "run gh auth login" },
+    });
+    assert.deepEqual(next.map((p) => [p.source, p.severity]), [
+      ["CodeReview", "warning"],
+      ["GitHubMCP", "error"],
+    ]);
+    const replaced = replaceProblemsBySource(
+      [{ source: "CodeReview", severity: "info", message: "old" }, { source: "Lint", severity: "error", message: "keep" }],
+      ["CodeReview", "GitHubMCP"],
+      next,
+    );
+    assert.equal(replaced.length, 3);
+    assert.ok(replaced.some((p) => p.message === "keep"));
   });
 
   it("dedupes rapid duplicate diagnostics", () => {

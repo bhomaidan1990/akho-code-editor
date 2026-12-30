@@ -379,6 +379,7 @@ export interface HostApi {
   setSshConnected(id: string, connected: boolean): Promise<void>;
   onSshStatus(handler: () => void): void;
   readLogs(): Promise<string>;
+  toolsStatus(): Promise<any>;
   copyLogs(): Promise<{ ok: boolean }>;
   saveLogs(): Promise<{ ok: boolean; path?: string }>;
   listPlaintextSecrets(): Promise<PlaintextSecretInfo[]>;
@@ -1390,7 +1391,11 @@ export function createHostApi(): HostApi {
       handlers.sshStatus.push(handler);
     },
     async readLogs() {
-      return "Backend logs are not exposed by akho-backend yet.";
+      const body = await api("/api/logs").catch(() => null);
+      return body?.logs || "No backend log entries yet.";
+    },
+    async toolsStatus() {
+      return api("/api/tools-status");
     },
     async copyLogs() {
       await navigator.clipboard?.writeText(await host.readLogs());
