@@ -1733,6 +1733,16 @@ details:not(.model-group)[open] > summary {
   background: var(--accent-soft);
 }
 
+#palette-list li.disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+#palette-list li.disabled.selected {
+  background: transparent;
+}
+
 #palette-list .hint {
   overflow: hidden;
   color: var(--faint);
@@ -3346,7 +3356,8 @@ html {
 .file-menu { position: fixed; z-index: 20; top: 44px; left: 64px; display: grid; min-width: 240px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
 .file-menu[hidden] { display: none; }
 .file-menu button { display: flex; justify-content: space-between; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
-.file-menu button:hover { background: var(--accent-soft); }
+.file-menu button:hover:not(:disabled) { background: var(--accent-soft); }
+.file-menu button:disabled { cursor: not-allowed; opacity: 0.5; }
 .folder-browser-head { display: flex; gap: 12px; align-items: baseline; padding: 14px 16px 4px; }
 .folder-browser-note { margin: 0; padding: 4px 16px; color: var(--faint); font-size: 12px; }
 #folder-browser-list { max-height: 50vh; margin: 0; padding: 6px; overflow: auto; list-style: none; }

@@ -450,8 +450,14 @@ export function createHostApi(): HostApi {
     );
   }
   let workspaces: ProjectInfo[] = [];
-  let activeId: string | null = localStorage.getItem("akho.activeWorkspace");
-  const closed = new Set<string>();
+  let noActiveWorkspace =
+    localStorage.getItem("akho.noActiveWorkspace") === "1";
+  let activeId: string | null = noActiveWorkspace
+    ? null
+    : localStorage.getItem("akho.activeWorkspace");
+  const closed = new Set<string>(
+    JSON.parse(localStorage.getItem("akho.closedWorkspaces") ?? "[]"),
+  );
   const forgotten = new Set<string>(
     JSON.parse(localStorage.getItem("akho.forgotten") ?? "[]"),
   );
@@ -695,13 +701,29 @@ export function createHostApi(): HostApi {
     };
   }
 
+  function persistWorkspaceSelection() {
+    localStorage.setItem(
+      "akho.closedWorkspaces",
+      JSON.stringify([...closed]),
+    );
+    if (activeId) {
+      localStorage.setItem("akho.activeWorkspace", activeId);
+      localStorage.removeItem("akho.noActiveWorkspace");
+    } else {
+      localStorage.removeItem("akho.activeWorkspace");
+      localStorage.setItem("akho.noActiveWorkspace", "1");
+    }
+  }
+
   async function loadWorkspaces(): Promise<ProjectState> {
     const body = await api("/api/workspaces");
     workspaces = body.workspaces ?? [];
-    if (!workspaces.some((w) => w.id === activeId)) {
-      activeId = workspaces[0]?.id ?? null;
+    const open = workspaces.filter((w) => !closed.has(w.id));
+    if (!open.some((w) => w.id === activeId)) {
+      activeId = noActiveWorkspace ? null : (open[0]?.id ?? null);
     }
-    if (activeId) localStorage.setItem("akho.activeWorkspace", activeId);
+    noActiveWorkspace = !activeId;
+    persistWorkspaceSelection();
     if (activeId && !chatFrameReloaded) {
       chatFrameReloaded = true;
       const frame = document.getElementById(
@@ -994,21 +1016,19 @@ export function createHostApi(): HostApi {
     projects: loadWorkspaces,
     async activate(id) {
       activeId = id;
+      noActiveWorkspace = !id;
+      if (id) closed.delete(id);
+      persistWorkspaceSelection();
       const frame = document.getElementById(
         "chat-frame",
       ) as HTMLIFrameElement | null;
       if (frame && id) {
-        localStorage.setItem("akho.activeWorkspace", id);
         frame.contentWindow?.postMessage(
           { type: "akho/workspace", workspaceId: id },
           location.origin,
         );
       }
-      if (id) {
-        closed.delete(id);
-        localStorage.setItem("akho.activeWorkspace", id);
-        connectSocket();
-      }
+      if (id) connectSocket();
       notifyProjects();
     },
     async closeProject(id) {
@@ -1016,6 +1036,8 @@ export function createHostApi(): HostApi {
       if (activeId === id) {
         activeId = workspaces.find((w) => !closed.has(w.id))?.id ?? null;
       }
+      noActiveWorkspace = !activeId;
+      persistWorkspaceSelection();
       notifyProjects();
     },
     async browseFolders(path = "") {

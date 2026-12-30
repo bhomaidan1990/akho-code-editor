@@ -424,3 +424,21 @@ test("ssh connect tunnels on explicit request and disconnects", async () => {
     { host: "gpu-box", disconnect: true },
   ]);
 });
+
+test("closing the last folder stays closed on reload of the workspace list", async () => {
+  local.setItem("akho.activeWorkspace", "ws1");
+  const host = createHostApi();
+  assert.equal((await host.projects()).activeId, "ws1");
+  await host.closeProject("ws1");
+  const closed = await host.projects();
+  assert.equal(closed.activeId, null);
+  assert.deepEqual(closed.projects, []);
+  assert.equal(local.map.has("akho.activeWorkspace"), false);
+  await host.activate("ws1");
+  assert.equal((await host.projects()).activeId, "ws1");
+  await host.activate(null);
+  assert.equal((await host.projects()).activeId, null);
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
+  local.removeItem("akho.closedWorkspaces");
+});
