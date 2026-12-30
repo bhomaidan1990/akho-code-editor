@@ -639,7 +639,7 @@ export function createHostApi(): HostApi {
         }
         return;
       }
-      switch (msg.messageType) {
+      switch (String(msg.messageType).replace(/^host\//, "desktop/")) {
         case "desktop/planState":
           handlers.planState.forEach((h) => h(msg.data));
           break;
