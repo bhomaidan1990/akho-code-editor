@@ -1310,6 +1310,19 @@ export function createHostApi(): HostApi {
     },
     onModelState(handler) {
       handlers.modelState.push(handler);
+      window.addEventListener("message", (event) => {
+        if (event.origin !== location.origin) return;
+        let msg: any;
+        try {
+          msg = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        const type = String(msg.messageType).replace(/^host\//, "desktop/");
+        if (type === "desktop/modelState") handler(msg.data);
+        if (type === "desktop/planState")
+          handlers.planState.forEach((h) => h(msg.data));
+      });
     },
     onPlanState(handler) {
       handlers.planState.push(handler);
