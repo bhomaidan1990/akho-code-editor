@@ -4645,10 +4645,19 @@ let openPanel: PanelTab | null = null;
 
 function showPanel(next: PanelTab | null) {
   if (next === "terminal" && !activeProjectId) {
-    // Visible-but-gated: never a silent no-op. The panel is confined to a
-    // workspace cwd in main, so without a project we explain instead of
-    // pretending to open (and keep aria-expanded/pressed false).
-    showTerminalNeedsProjectHint();
+    openPanel = "terminal";
+    for (const tab of panelTabs) {
+      const selected = tab.dataset.panel === "terminal";
+      tab.setAttribute("aria-selected", String(selected));
+      byId(`panel-${tab.dataset.panel}`).hidden = !selected;
+    }
+    app.classList.add("panel-open");
+    syncChatBounds();
+    void desktop.openFolderPath("").catch((error) => {
+      byId("terminal-panes").textContent = String(
+        error?.message ?? error,
+      );
+    });
     return;
   }
   openPanel = next;
