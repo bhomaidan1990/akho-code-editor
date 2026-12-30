@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   gitBadgeCount,
+  gitGraphRows,
   groupGitChanges,
   refreshedGitDiff,
   renderGitPanel,
@@ -124,6 +125,26 @@ function gitState(overrides: Record<string, unknown> = {}): any {
         subject: "Fix context",
         author: "Belal",
         date: "2026-12-29",
+        parents: ["def5678", "ghi9012"],
+        refs: ["HEAD -> work", "tag: v1"],
+      },
+      {
+        hash: "def5678",
+        shortHash: "def567",
+        subject: "Base",
+        author: "Belal",
+        date: "2026-12-28",
+        parents: [],
+        refs: ["main"],
+      },
+      {
+        hash: "ghi9012",
+        shortHash: "ghi901",
+        subject: "Feature",
+        author: "Belal",
+        date: "2026-12-28",
+        parents: [],
+        refs: ["feature"],
       },
     ],
     stashes: [{ index: 0, message: "wip" }],
@@ -132,7 +153,10 @@ function gitState(overrides: Record<string, unknown> = {}): any {
 }
 function render(state: any, diff?: any) {
   Object.assign(globalThis, {
-    document: { createElement: (tag: string) => new FakeEl(tag) },
+    document: {
+      createElement: (tag: string) => new FakeEl(tag),
+      createElementNS: (_ns: string, tag: string) => new FakeEl(tag),
+    },
     window: { prompt: () => null, confirm: () => true },
   });
   const actions: any[] = [];
@@ -149,7 +173,7 @@ function render(state: any, diff?: any) {
 test("renders git panel clean and no-repo states", () => {
   const clean = render(gitState());
   assert.ok(texts(clean.container).includes("Working tree clean."));
-  assert.ok(texts(clean.container).some((t) => t.includes("ahead 2")));
+  assert.ok(texts(clean.container).some((t) => t.includes("↑2")));
   const commit = findAll(clean.container, "button").find(
     (b) => b.textContent === "Commit staged",
   );
@@ -203,13 +227,13 @@ test("renders git panel dirty conflict detached states and panel actions", () =>
     "Staged (1)",
     "Changes (1)",
     "Untracked (1)",
-    "History",
+    "Graph",
     "Stash",
     "Diff: changed.ts",
   ])
     assert.ok(shown.includes(expected), expected);
   assert.ok(shown.some((t) => t.includes("HEAD (abc123)")));
-  assert.ok(shown.some((t) => t.includes("behind 1")));
+  assert.ok(shown.some((t) => t.includes("↓1")));
   const buttons = findAll(container, "button");
   const click = (label: string, index = 0) =>
     buttons.filter((b) => b.textContent === label)[index]?.onclick?.();
@@ -218,11 +242,22 @@ test("renders git panel dirty conflict detached states and panel actions", () =>
   click("Commit staged");
   click("Stage", 1);
   click("Stage hunk");
-  click("Fetch");
+  click("↻ Fetch");
   assert.deepEqual(actions, [
     { action: "commit", message: "feat: git panel" },
     { action: "stage", path: "changed.ts" },
     { action: "stageHunk", path: "changed.ts", patch: "patch" },
     { action: "fetch" },
   ]);
+});
+
+test("git graph assigns merge parent to second lane", () => {
+  const rows = gitGraphRows(gitState().history);
+  assert.equal(rows[0].lane, 0);
+  assert.deepEqual(rows[0].parentLanes, [0, 1]);
+  assert.equal(rows[2].lane, 1);
+  const rendered = render(gitState());
+  assert.ok(texts(rendered.container).includes("Graph"));
+  assert.ok(texts(rendered.container).includes("work"));
+  assert.ok(findAll(rendered.container, "circle").length >= 3);
 });

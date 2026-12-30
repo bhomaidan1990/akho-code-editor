@@ -259,7 +259,7 @@
         "renderGroup(\"Staged\"",
         "renderGroup(\"Changes\"",
         "renderGroup(\"Untracked\"",
-        "ahead ${state.ahead}",
+        "\u2191${state.ahead}",
         "deferred (501)"
       ],
       "component": "gitPanel.ts",
@@ -605,13 +605,12 @@
     {
       "classification": "as-built/reference",
       "codeChecks": [
-        "Command (argv, no shell)",
-        "id=\"shell-run\"",
-        "id=\"shell-cancel\"",
-        "Argv execution on akho-backend",
-        "parseArgvInput",
-        "aria-label=\"Run mode\"",
-        "aria-label=\"Command\""
+        "id=\"terminal-panes\"",
+        "id=\"terminal-new\"",
+        "terminalCreate",
+        "New terminal",
+        "Split terminal",
+        "Kill terminal"
       ],
       "component": "index.html",
       "components": [

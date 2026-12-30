@@ -7,6 +7,8 @@ const workbench = readFileSync(
   "utf8",
 );
 const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const hostApi = readFileSync(new URL("./hostApi.ts", import.meta.url), "utf8");
+const css = readFileSync(new URL("./workbench.css", import.meta.url), "utf8");
 
 test("Settings leaves the topbar controllable", () => {
   // Settings renders below the topbar, so inerting the whole app also
@@ -33,4 +35,34 @@ test("terminal and logs live in the bottom panel, not the left rail", () => {
   )![0];
   assert.match(panel, /data-panel="terminal"/);
   assert.match(panel, /data-panel="logs"/);
+});
+
+test("mode selector lives in chatbox, not topbar", () => {
+  assert.doesNotMatch(index, /mode-segmented/);
+  assert.doesNotMatch(workbench, /syncModeSegmented/);
+});
+
+test("disconnected SSH publishes zero models", () => {
+  assert.match(workbench, /Disconnected · 0 models/);
+  assert.match(workbench, /const stale = info\.providers\.filter/);
+  assert.match(workbench, /host\.connected/);
+});
+
+test("saved SSH devices are exposed disconnected to model picker", () => {
+  assert.match(hostApi, /desktopSshMachines/);
+  assert.match(hostApi, /entry\.source === "saved"/);
+  assert.match(hostApi, /Disconnected · 0 models/);
+  assert.match(workbench, /b\.source === "saved"/);
+});
+
+test("command palette search is centered in top title bar", () => {
+  assert.match(css, /#topbar \.spacer \{\s*display: none;/);
+  assert.match(css, /\.search \{[\s\S]*?left: 50%;[\s\S]*?transform: translateX\(-50%\);/);
+  assert.match(index, /class="search" data-command="palette"/);
+});
+
+test("workspace tab is not in top bar, workspace is in explorer", () => {
+  assert.doesNotMatch(index, /id="project-tabs"/);
+  assert.match(index, /id="workspace-name"/);
+  assert.doesNotMatch(css, /\.project-tab/);
 });

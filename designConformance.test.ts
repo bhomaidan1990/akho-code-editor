@@ -114,11 +114,11 @@ test("editor.shell.emptyPanelClosed empty editor and closed panel", () => {
   assert.ok(index.includes('aria-selected="false"'));
 });
 
-test("editor.shell.terminalPanel labelled argv terminal", () => {
-  assert.ok(index.includes('aria-label="Run mode"'));
-  assert.ok(index.includes('aria-label="Command"'));
-  assert.ok(index.includes('id="shell-cancel"'));
-  assert.ok(workbench.includes("Argv execution on akho-backend"));
+test("editor.shell.terminalPanel raw PTY terminal", () => {
+  assert.ok(index.includes("id=\"terminal-panes\""));
+  assert.ok(index.includes("New terminal"));
+  assert.ok(index.includes("Kill terminal"));
+  assert.ok(workbench.includes("terminalCreate"));
 });
 
 test("editor.shell.logsPanel empty logs with copy and save", () => {

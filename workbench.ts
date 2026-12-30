@@ -385,6 +385,7 @@ let reviewChanges: monaco.editor.ILineChange[] | undefined;
 let reviewTabState: ReviewTabState = { txIds: [] };
 const reviewTabsByScope = new Map<string, ReviewTabState>();
 const reviewUndo = new Map<string, string[]>();
+const reviewAccepted = new Map<string, Set<number>>();
 
 function reviewTabScopeKey(
   projectId: string | null = activeProjectId,
@@ -1758,7 +1759,7 @@ function renderChanges() {
       : "No changes left";
     renderStats(changes);
   }
-  for (const id of ["previous-change", "next-change", "reject-change"]) {
+  for (const id of ["previous-change", "next-change", "reject-change", "accept-change"]) {
     byId<HTMLButtonElement>(id).disabled = reviewChanges?.length === 0;
   }
   byId<HTMLButtonElement>("undo-change").disabled = !reviewUndo.get(
@@ -1804,6 +1805,29 @@ function rejectCurrentChange() {
   );
 }
 
+function acceptCurrentChange() {
+  if (!diffEditor || !review || !reviewChanges?.length) return;
+  const line = diffEditor.getModifiedEditor().getPosition()?.lineNumber ?? 1;
+  const index = changeAt(reviewChanges, line);
+  const key = reviewKey(review);
+  const accepted = reviewAccepted.get(key) ?? new Set<number>();
+  accepted.add(index);
+  reviewAccepted.set(key, accepted);
+  if (accepted.size >= reviewChanges.length) {
+    reviewAccepted.delete(key);
+    if (review.txId && reviewScope?.txIds.includes(review.txId) && activeProjectId) {
+      desktop.settleDiff(true, {
+        sessionId: reviewScope.sessionId,
+        txId: review.txId,
+        workspaceId: activeProjectId,
+      });
+    }
+    return;
+  }
+  goToChange(1);
+  renderChanges();
+}
+
 function undoRejectedChange() {
   if (!review || !reviewChanges) return;
   const content = reviewUndo.get(reviewKey(review))?.pop();
@@ -1820,6 +1844,20 @@ function renderReviewTitle(state: ApplyState, path: string) {
       : "";
   byId("review-file").textContent =
     path + (state.kind === "create" ? " (new file)" : "") + pendingLabel;
+  const list = byId<HTMLSelectElement>("review-file-list");
+  list.replaceChildren(
+    ...pending.map((item) => {
+      const option = document.createElement("option");
+      option.value = reviewKey(item);
+      option.textContent = toRelative(item.filepath ?? "");
+      option.selected = reviewKey(item) === reviewKey(state);
+      return option;
+    }),
+  );
+  list.onchange = () => {
+    const next = pending.find((item) => reviewKey(item) === list.value);
+    if (next) openReviewTab(next);
+  };
 }
 
 function renderReview(selected?: ApplyState) {
@@ -2295,7 +2333,9 @@ const modelPlaceholders: Record<string, string> = {
 };
 
 const tree = byId("tree");
-const overlays = ["settings", "palette", "folder-browser"].map((id) => byId(id));
+const overlays = ["settings", "palette", "folder-browser"].map((id) =>
+  byId(id),
+);
 
 let modelState: ModelState | undefined;
 
@@ -2432,7 +2472,7 @@ async function renderOllamaRow() {
       "muted server-subline",
       online
         ? `${status.url} · ${status.models!.length} model${status.models!.length === 1 ? "" : "s"}`
-        : status.url,
+        : `${status.url} · ${(status as any).error ?? "nothing answers"}`,
     ),
   );
   const state = element("span", `server-status ${online ? "" : "off"}`);
@@ -2889,9 +2929,132 @@ function closeOverlays() {
 
 let folderBrowserPath = "";
 let folderBrowserParent: string | null = null;
+let folderBrowserEntries: { name: string; path: string; isDir: boolean }[] = [];
+let folderBrowserSelected = "";
+let folderBrowserPreviousHeading: string | null = null;
+let folderBrowserView: "list" | "grid" =
+  localStorage.getItem("akho.folderBrowserView") === "grid" ? "grid" : "list";
+
+function renderFolderBreadcrumb(path: string) {
+  const nav = byId("folder-browser-breadcrumb");
+  const parts = path.split("/").filter(Boolean);
+  const crumbs: { label: string; path: string }[] = [{ label: "/", path: "/" }];
+  parts.forEach((part, i) =>
+    crumbs.push({ label: part, path: "/" + parts.slice(0, i + 1).join("/") }),
+  );
+  nav.replaceChildren(
+    ...crumbs.flatMap((crumb, i) => {
+      const button = element("button", "", crumb.label);
+      button.type = "button";
+      button.title = crumb.path;
+      if (i === crumbs.length - 1) button.setAttribute("aria-current", "page");
+      button.onclick = () => void showOpenFolder(crumb.path);
+      return i ? [element("span", "crumb-sep", "/"), button] : [button];
+    }),
+  );
+}
+
+function renderFolderEntries() {
+  const list = byId("folder-browser-list");
+  const filter = byId<HTMLInputElement>("folder-browser-filter")
+    .value.trim()
+    .toLowerCase();
+  list.classList.toggle("grid", folderBrowserView === "grid");
+  byId("folder-browser-view-list").setAttribute(
+    "aria-pressed",
+    String(folderBrowserView === "list"),
+  );
+  byId("folder-browser-view-grid").setAttribute(
+    "aria-pressed",
+    String(folderBrowserView === "grid"),
+  );
+  const entries = folderBrowserEntries.filter(
+    (entry) => !filter || entry.name.toLowerCase().includes(filter),
+  );
+  if (!entries.length) {
+    list.replaceChildren(
+      element(
+        "li",
+        "muted",
+        filter ? "No entries match the filter." : "Empty folder.",
+      ),
+    );
+    return;
+  }
+  list.replaceChildren(
+    ...entries.map((entry) => {
+      const item = element(
+        "li",
+        entry.isDir ? "folder-entry" : "file-entry muted",
+      );
+      item.title = entry.path;
+      item.tabIndex = 0;
+      item.setAttribute("role", "option");
+      item.setAttribute(
+        "aria-selected",
+        String(folderBrowserSelected === entry.path),
+      );
+      item.classList.toggle("selected", folderBrowserSelected === entry.path);
+      const icon = element("span", "folder-entry-icon");
+      icon.innerHTML = entry.isDir
+        ? folderIcon(entry.name, false)
+        : fileIcon(entry.name);
+      const meta = entry.isDir
+        ? "Folder"
+        : entry.name.includes(".")
+          ? entry.name.split(".").pop()!.toUpperCase() + " file"
+          : "File";
+      item.append(
+        icon,
+        element(
+          "span",
+          "folder-entry-name",
+          entry.isDir ? entry.name + "/" : entry.name,
+        ),
+        element("span", "folder-entry-meta", meta),
+      );
+      const select = () => {
+        folderBrowserSelected = entry.isDir ? entry.path : "";
+        for (const child of list.children) {
+          const el = child as HTMLElement;
+          const selected = el.title === folderBrowserSelected;
+          el.classList.toggle("selected", selected);
+          el.setAttribute("aria-selected", String(selected));
+        }
+      };
+      item.onclick = select;
+      item.ondblclick = () => {
+        if (entry.isDir) void openFolderEntry(entry.path);
+      };
+      item.onkeydown = (event) => {
+        if (event.key === "Enter" && entry.isDir) {
+          event.preventDefault();
+          void openFolderEntry(entry.path);
+        } else if (event.key === " ") {
+          event.preventDefault();
+          select();
+        }
+      };
+      return item;
+    }),
+  );
+}
+
+function cancelOpenFolder() {
+  // Browsing never activates a workspace, so the previous heading and
+  // tree are still live. Restore the heading text defensively and close.
+  if (folderBrowserPreviousHeading !== null) {
+    byId("workspace-name").textContent = folderBrowserPreviousHeading;
+  }
+  folderBrowserSelected = "";
+  closeOverlays();
+}
 
 async function showOpenFolder(path = "") {
   byId("file-menu").hidden = true;
+  if (byId("folder-browser").hidden) {
+    folderBrowserPreviousHeading = byId("workspace-name").textContent;
+  }
   setOverlay(byId("folder-browser"));
   const note = byId("folder-browser-note");
   const list = byId("folder-browser-list");
@@ -2899,22 +3062,18 @@ async function showOpenFolder(path = "") {
     const listing = await desktop.browseFolders(path);
     folderBrowserPath = listing.path;
     folderBrowserParent = listing.parent;
-    byId("folder-browser-path").textContent =
-      listing.path || "mounted workspaces root";
+    folderBrowserEntries = listing.entries;
+    folderBrowserSelected = "";
+    byId("folder-browser-path").textContent = listing.path;
+    byId<HTMLInputElement>("folder-browser-input").value = listing.path;
+    byId<HTMLInputElement>("folder-browser-filter").value = "";
+    const depth = listing.path.split("/").filter(Boolean).length;
     note.textContent =
-      "Folders under the mounted workspaces root. Click a folder to browse, double-click or Open this folder to open it. Folders outside the mount need WORKSPACES_ROOT in compose .env set to their parent, then a stack restart.";
-    list.replaceChildren(
-      ...listing.entries.map((entry) => {
-        const item = element("li", "", entry.name);
-        item.title = entry.path;
-        item.onclick = () => void showOpenFolder(entry.path);
-        item.ondblclick = () => void openFolderEntry(entry.path);
-        return item;
-      }),
-    );
-    if (!listing.entries.length) {
-      list.replaceChildren(element("li", "muted", "No subfolders here."));
-    }
+      (depth <= 1 ? "System folder. " : "") +
+      "The agent can write in the opened folder wherever your OS user can. Only open folders you trust. Single click selects, double-click opens.";
+    note.title = listing.warning ?? "";
+    renderFolderBreadcrumb(listing.path);
+    renderFolderEntries();
   } catch (error) {
     note.textContent = String((error as Error)?.message ?? error);
     list.replaceChildren();
@@ -2922,6 +3081,15 @@ async function showOpenFolder(path = "") {
 }
 
 async function openFolderEntry(path: string) {
+  const depth = path.split("/").filter(Boolean).length;
+  if (
+    depth <= 1 &&
+    !window.confirm(
+      `Open ${path} as a workspace? The agent will be able to write wherever your OS user permissions allow, including system folders.`,
+    )
+  ) {
+    return;
+  }
   try {
     await desktop.openFolderPath(path);
     closeOverlays();
@@ -3042,53 +3210,22 @@ async function closeFolder(project: { id: string; name: string }) {
 }
 
 function renderProjectTabs(state: ProjectState) {
-  const tabStrip = byId("project-tabs");
-  tabStrip.hidden = state.projects.length < 1;
-  tabStrip.replaceChildren(
-    ...state.projects.map((project) => {
-      const tab = element(
-        "div",
-        `project-tab${project.id === state.activeId ? " active" : ""}`,
-      );
-      tab.setAttribute("role", "tab");
-      tab.title = project.path;
-      const icon = element("span", "icon");
-      icon.innerHTML = folderIcon(project.name, project.id === state.activeId);
-      const close = element("button", "close");
-      close.title = "Close folder";
-      close.innerHTML =
-        '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>';
-      close.onclick = (event) => {
-        event.stopPropagation();
-        closeFolder(project);
-      };
-      tab.append(icon, element("span", "name", project.name), close);
-      tab.onclick = () => void desktop.activate(project.id);
-      tab.onauxclick = (event) => {
-        if (event.button === 1) {
-          event.preventDefault();
-          closeFolder(project);
-        }
-      };
-      return tab;
-    }),
-  );
   byId("home").classList.toggle("active", !state.activeId);
-}
-
-function syncModeSegmented(mode: string | undefined) {
-  for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#mode-segmented button",
-  )) {
-    button.setAttribute(
-      "aria-pressed",
-      String(button.dataset.mode === (mode ?? "agent")),
-    );
+  const active = state.projects.find(
+    (project) => project.id === state.activeId,
+  );
+  if (active) {
+    byId("workspace-name").textContent = active.name;
+    const shown = active.displayPath ?? active.hostPath ?? active.path;
+    byId("workspace-name").title = shown;
+    const pathEl = document.getElementById("workspace-path");
+    if (pathEl) {
+      pathEl.textContent = shown;
+      pathEl.title = shown;
+    }
   }
 }
-
 async function switchProject(state: ProjectState) {
-  syncModeSegmented(state.mode);
   if (state.activeId !== activeProjectId) {
     if (navigationTimer) clearTimeout(navigationTimer);
     recordCurrentNavigation();
@@ -3339,150 +3476,336 @@ function startEditProvider(provider: ProviderInfo) {
 
 async function renderProviders() {
   const info = await desktop.settings();
+  const sshHosts = await desktop.sshHosts().catch(() => null);
+  if (sshHosts) {
+    const stale = info.providers.filter(
+      (provider) =>
+        provider.origin === "ssh" &&
+        !sshHosts.some(
+          (host) =>
+            host.connected &&
+            (host.host === provider.originName ||
+              host.ollamaUrl === provider.apiBase?.replace(/\/v1$/, "")),
+        ),
+    );
+    if (stale.length) {
+      for (const provider of stale) await desktop.removeProvider(provider.id);
+      return renderProviders();
+    }
+  }
+  const devices = new Map<string, typeof info.providers>();
+  for (const provider of info.providers) {
+    if (provider.origin !== "ssh") continue;
+    const device = provider.originName || "SSH";
+    devices.set(device, [...(devices.get(device) ?? []), provider]);
+  }
+  const deviceCards = [...devices.entries()].map(([device, models]) => {
+    const machine = sshHosts?.find(
+      (host) =>
+        host.host === device ||
+        host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
+    );
+    const connected = Boolean(machine?.connected);
+    const row = element("div", "provider ssh-server");
+    const text = element("div", "provider-text");
+    const badge = element("span", "ssh-badge", `>_ ${device}`);
+    badge.title = `SSH device ${device}`;
+    text.append(
+      badge,
+      element("span", "provider-name", device),
+      element(
+        "span",
+        "muted server-subline",
+        connected
+          ? `Connected · ${models.length} model${models.length === 1 ? "" : "s"}: ${models.map((m) => m.models.join(", ")).join(", ")}`
+          : "Disconnected · 0 models",
+      ),
+    );
+    const status = element("span", "server-status");
+    const dot = element("span", "dot");
+    dot.style.background = connected ? "var(--success)" : "var(--faint)";
+    status.append(
+      dot,
+      element("span", "", connected ? "Connected" : "Disconnected"),
+    );
+    const toggle = element(
+      "button",
+      "button secondary small",
+      connected ? "Disconnect" : "Connect",
+    );
+    toggle.onclick = async () => {
+      toggle.disabled = true;
+      try {
+        if (machine) {
+          const result = await desktop.connectSsh(machine.host, connected, {
+            user: machine.user,
+            sshPort: machine.sshPort,
+            remotePort: machine.remotePort,
+          });
+          if (!result.connected) {
+            for (const model of models) await desktop.removeProvider(model.id);
+          }
+          if (result.connected) {
+            await desktop.saveProvider({
+              title: device,
+              ssh: {
+                mode: "managed",
+                host: machine.host,
+                user: machine.user,
+                sshPort: machine.sshPort,
+                remotePort: machine.remotePort ?? 11434,
+                autoConnect: false,
+              },
+            });
+          }
+        }
+      } finally {
+        await renderProviders();
+      }
+    };
+    const remove = element("button", "button secondary small", "Remove");
+    remove.onclick = async () => {
+      for (const model of models) await desktop.removeProvider(model.id);
+      await renderProviders();
+    };
+    row.append(
+      element("span", "server-badge ssh", `SSH·${device}`),
+      text,
+      status,
+      toggle,
+      remove,
+    );
+    return row;
+  });
   const list = byId("provider-list");
   list.replaceChildren(
-    ...info.providers.map((provider) => {
-      const { ssh, sshStatus } = provider;
-      const row = element("div", ssh ? "provider ssh-server" : "provider");
-      const text = element("div", "provider-text");
-      text.append(
-        element(
-          "span",
-          "provider-name",
-          ssh
-            ? provider.title
-            : (providerLabels[
-                provider.apiBase && provider.provider === "openai"
-                  ? "openai-compatible"
-                  : provider.provider
-              ] ?? provider.title),
-        ),
-        element("span", "muted", provider.models.join(", ")),
-      );
-      const key = element("span", "", "");
-      const edit = element("button", "button secondary small", "Edit");
-      edit.onclick = () => startEditProvider(provider);
-      const test = element("button", "button secondary small", "Test");
-      const remove = element("button", "button secondary small", "Remove");
-      remove.onclick = async () => {
-        // Removing deletes the stored key from the keychain (main).
-        await desktop.removeProvider(provider.id);
-        if (editingProvider?.id === provider.id) {
-          resetProviderForm();
-          byId<HTMLDetailsElement>("provider-add").open = false;
-        }
-        await renderProviders();
-      };
-      let host = providerLabels[provider.provider] ?? provider.provider;
-      try {
-        if (provider.apiBase) {
-          host = new URL(provider.apiBase).host;
-        }
-      } catch {
-        host = provider.apiBase ?? host;
-      }
-      const subline = text.lastElementChild as HTMLElement;
-      subline.className = "muted server-subline";
-      subline.textContent =
-        provider.provider === "ollama"
-          ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
-          : `${host} · ${
-              provider.hasKey
-                ? info.canStoreKeys
-                  ? "key in system keychain"
-                  : "key this session only"
-                : "no key"
-            }`;
-      const status = element("span", "server-status");
-      const dot = element("span", "dot");
-      // Cloud rows are not probed until Test is pressed: no fake green.
-      dot.style.background = "var(--faint)";
-      key.textContent =
-        provider.provider === "ollama"
-          ? "Checking…"
-          : provider.hasKey
-            ? "Not tested"
-            : "No key";
-      status.append(dot, key);
-      test.onclick = async () => {
-        test.disabled = true;
-        key.textContent = "Testing…";
-        try {
-          const result = await desktop.testProvider(provider.id);
-          dot.style.background = result.ok ? "var(--success)" : "var(--error)";
-          key.textContent = result.detail;
-        } catch (error) {
-          dot.style.background = "var(--error)";
-          key.textContent = String(error);
-        } finally {
-          test.disabled = false;
-        }
-      };
-      const kind = ssh
-        ? "ssh"
-        : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
-            .kind;
-      if (ssh) {
-        const port = sshStatus?.port ?? ssh.localPort;
-        subline.textContent =
-          ssh.mode === "existing"
-            ? `Existing tunnel · 127.0.0.1:${port}`
-            : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${ssh.host}:${ssh.remotePort}`;
-        key.textContent = sshStatusDetail(sshStatus);
-        status.setAttribute("role", "status");
-        dot.style.background =
-          sshStatus?.state === "connected"
-            ? "var(--success)"
-            : sshStatus?.state === "connecting"
-              ? "var(--warning)"
-              : sshStatus
-                ? "var(--error)"
-                : "var(--faint)";
-        test.disabled = !sshStatus?.port || sshStatus.state === "connecting";
-      } else if (provider.provider === "ollama") {
-        void desktop.ollamaStatus(provider.apiBase).then((result) => {
-          status.classList.toggle("off", result.models === null);
-          dot.style.background =
-            result.models === null ? "var(--error)" : "var(--success)";
-          key.textContent =
-            result.models === null
-              ? "Offline"
-              : `Connected · ${result.models.length} model${result.models.length === 1 ? "" : "s"}`;
-        });
-      }
-      subline.title = subline.textContent ?? "";
-      row.append(
-        element(
-          "span",
-          `server-badge ${kind}`,
-          {
-            local: "Local",
-            ssh: "SSH",
-            remote: "Remote",
-            cloud: "Cloud",
-          }[kind],
-        ),
-        text,
-      );
-      if (!ssh) row.append(status);
-      if (ssh) {
-        const running = sshToggleLabel(sshStatus) === "Disconnect";
-        const toggle = element(
-          "button",
-          "button secondary small",
-          sshToggleLabel(sshStatus),
+    ...deviceCards,
+    ...info.providers
+      .filter((provider) => provider.origin !== "ssh")
+      .map((provider) => {
+        const { ssh, sshStatus } = provider;
+        const row = element("div", ssh ? "provider ssh-server" : "provider");
+        const text = element("div", "provider-text");
+        text.append(
+          element(
+            "span",
+            "provider-name",
+            provider.title &&
+              !["OpenAI", "Custom provider"].includes(provider.title)
+              ? provider.title
+              : (providerLabels[
+                  provider.apiBase && provider.provider === "openai"
+                    ? "openai-compatible"
+                    : provider.provider
+                ] ?? provider.title),
+          ),
+          element("span", "muted", provider.models.join(", ")),
         );
-        toggle.onclick = async () => {
-          toggle.disabled = true;
-          await desktop.setSshConnected(provider.id, !running);
+        const key = element("span", "", "");
+        const edit = element("button", "button secondary small", "Edit");
+        edit.onclick = () => startEditProvider(provider);
+        const test = element("button", "button secondary small", "Test");
+        const remove = element("button", "button secondary small", "Remove");
+        remove.onclick = async () => {
+          // Removing deletes the stored key from the keychain (main).
+          await desktop.removeProvider(provider.id);
+          if (editingProvider?.id === provider.id) {
+            resetProviderForm();
+            byId<HTMLDetailsElement>("provider-add").open = false;
+          }
           await renderProviders();
         };
-        row.append(toggle);
-      }
-      row.append(test, edit, remove);
-      if (ssh) row.append(status);
-      return row;
-    }),
+        let host = providerLabels[provider.provider] ?? provider.provider;
+        try {
+          if (provider.apiBase) {
+            host = new URL(provider.apiBase).host;
+          }
+        } catch {
+          host = provider.apiBase ?? host;
+        }
+        const subline = text.lastElementChild as HTMLElement;
+        subline.className = "muted server-subline";
+        subline.textContent =
+          provider.provider === "ollama"
+            ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
+            : `${host} · ${provider.models.join(", ")} · ${
+                provider.hasKey
+                  ? info.canStoreKeys
+                    ? "key in system keychain"
+                    : "key this session only"
+                  : "no key"
+              }`;
+        const status = element("span", "server-status");
+        const dot = element("span", "dot");
+        // Cloud rows are not probed until Test is pressed: no fake green.
+        dot.style.background = "var(--faint)";
+        key.textContent =
+          provider.provider === "ollama"
+            ? "Checking…"
+            : provider.hasKey
+              ? "Not tested"
+              : "No key";
+        status.append(dot, key);
+        test.onclick = async () => {
+          test.disabled = true;
+          key.textContent = "Testing…";
+          try {
+            const result = await desktop.testProvider(provider.id);
+            dot.style.background = result.ok
+              ? "var(--success)"
+              : "var(--error)";
+            key.textContent = result.detail;
+          } catch (error) {
+            dot.style.background = "var(--error)";
+            key.textContent = String(error);
+          } finally {
+            test.disabled = false;
+          }
+        };
+        const kind =
+          ssh || provider.origin === "ssh"
+            ? "ssh"
+            : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
+                .kind;
+        if (ssh) {
+          const port = sshStatus?.port ?? ssh.localPort;
+          subline.textContent =
+            ssh.mode === "existing"
+              ? `Existing tunnel · 127.0.0.1:${port}`
+              : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${ssh.host}:${ssh.remotePort}`;
+          key.textContent = sshStatusDetail(sshStatus);
+          status.setAttribute("role", "status");
+          dot.style.background =
+            sshStatus?.state === "connected"
+              ? "var(--success)"
+              : sshStatus?.state === "connecting"
+                ? "var(--warning)"
+                : sshStatus
+                  ? "var(--error)"
+                  : "var(--faint)";
+          test.disabled = !sshStatus?.port || sshStatus.state === "connecting";
+        } else if (provider.provider === "ollama") {
+          void desktop.ollamaStatus(provider.apiBase).then((result) => {
+            status.classList.toggle("off", result.models === null);
+            dot.style.background =
+              result.models === null ? "var(--error)" : "var(--success)";
+            key.textContent =
+              result.models === null
+                ? "Offline"
+                : `Connected · ${result.models.length} model${result.models.length === 1 ? "" : "s"}`;
+          });
+        }
+        subline.title = subline.textContent ?? "";
+        row.append(
+          element(
+            "span",
+            `server-badge ${kind}`,
+            {
+              local: "Local",
+              ssh: provider.originName ? `SSH·${provider.originName}` : "SSH",
+              remote: "Remote",
+              cloud: "Cloud",
+            }[kind],
+          ),
+          text,
+        );
+        if (!ssh) row.append(status);
+        if (ssh) {
+          const running = sshToggleLabel(sshStatus) === "Disconnect";
+          const toggle = element(
+            "button",
+            "button secondary small",
+            sshToggleLabel(sshStatus),
+          );
+          toggle.onclick = async () => {
+            toggle.disabled = true;
+            await desktop.setSshConnected(provider.id, !running);
+            await renderProviders();
+          };
+          row.append(toggle);
+        }
+        row.append(test, edit, remove);
+        if (ssh) row.append(status);
+        return row;
+      }),
+  );
+  const sshBox = byId("ssh-hosts");
+  const unregisteredHosts = (sshHosts ?? [])
+    .filter((host) => !devices.has(host.host))
+    .sort(
+      (a, b) =>
+        Number(b.source === "saved") - Number(a.source === "saved") ||
+        a.host.localeCompare(b.host),
+    );
+  sshBox.replaceChildren(
+    ...(unregisteredHosts.length
+      ? [
+          element(
+            "p",
+            "hint",
+            "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only. Add a machine with Ollama via SSH above.",
+          ),
+          ...unregisteredHosts.map((sshHost) => {
+            const row = element("div", "provider ssh-server");
+            const label = element(
+              "span",
+              "",
+              sshHost.connected
+                ? `${sshHost.host} · Connected · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
+                : `${sshHost.host} · Disconnected · 0 models`,
+            );
+            const toggle = element(
+              "button",
+              "button secondary small",
+              sshHost.connected ? "Disconnect" : "Connect",
+            );
+            toggle.onclick = async () => {
+              toggle.disabled = true;
+              try {
+                const result = await desktop.connectSsh(
+                  sshHost.host,
+                  sshHost.connected,
+                  {
+                    user: sshHost.user,
+                    sshPort: sshHost.sshPort,
+                    remotePort: sshHost.remotePort,
+                  },
+                );
+                if (result.approvalUrl) {
+                  label.textContent = `Tailscale check approval needed for ${sshHost.host}: `;
+                  const link = element("a", "", result.approvalUrl);
+                  link.href = result.approvalUrl;
+                  link.target = "_blank";
+                  link.rel = "noreferrer";
+                  label.append(link, " Approve it, then click Connect again.");
+                  toggle.disabled = false;
+                  return;
+                }
+                if (result.connected && result.ollamaUrl) {
+                  await desktop.saveProvider({
+                    title: sshHost.host,
+                    ssh: {
+                      mode: "managed",
+                      host: sshHost.host,
+                      user: sshHost.user,
+                      sshPort: sshHost.sshPort,
+                      remotePort: sshHost.remotePort ?? 11434,
+                      autoConnect: false,
+                    },
+                  });
+                }
+              } catch (error) {
+                label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
+              }
+              await renderProviders();
+            };
+            const badge = element("span", "ssh-badge", `>_ ${sshHost.host}`);
+            badge.title = `SSH device ${sshHost.host}`;
+            row.append(badge, label, toggle);
+            return row;
+          }),
+        ]
+      : []),
   );
   const note = byId("config-note");
   note.hidden = info.canStoreKeys;
@@ -4033,18 +4356,43 @@ function closeGitDiff() {
   renderGit();
 }
 
-function toggleGit(force?: boolean) {
-  gitVisible = force ?? !gitVisible;
-  byId("git-panel").hidden = !gitVisible;
-  byId("tree").hidden = gitVisible;
-  if (gitVisible && app.classList.contains("no-explorer")) toggleExplorer();
+type SidebarPanel = "explorer" | "git";
+let sidebarPanel: SidebarPanel | null = "explorer";
+
+function setSidebarPanel(next: SidebarPanel | null) {
+  sidebarPanel = next;
+  gitVisible = next === "git";
+  byId("git-panel").hidden = next !== "git";
+  byId("tree").hidden = next !== "explorer";
+  const title = document.querySelector<HTMLElement>("#explorer .section-title");
+  if (title) title.hidden = next !== "explorer";
+  app.classList.toggle("no-explorer", next === null);
+  split.setExplorerVisible(next !== null);
+  for (const [command, panel] of [
+    ["toggle-explorer", "explorer"],
+    ["toggle-git", "git"],
+  ] as const) {
+    const button = document.querySelector<HTMLButtonElement>(
+      `[data-command="${command}"]`,
+    );
+    const active = next === panel;
+    button?.setAttribute("aria-expanded", String(active));
+    button?.setAttribute("aria-pressed", String(active));
+  }
   if (gitVisible) void refreshGit();
   renderGit();
+  syncChatBounds();
+}
+
+function toggleGit(force?: boolean) {
+  if (force === true) return setSidebarPanel("git");
+  if (force === false)
+    return setSidebarPanel(sidebarPanel === "git" ? "explorer" : sidebarPanel);
+  setSidebarPanel(sidebarPanel === "git" ? null : "git");
 }
 
 function toggleExplorer() {
-  split.setExplorerVisible(!app.classList.toggle("no-explorer"));
-  syncChatBounds();
+  setSidebarPanel(sidebarPanel === "explorer" ? null : "explorer");
 }
 
 /**
@@ -4053,19 +4401,6 @@ function toggleExplorer() {
  * caps output/time, and — for raw shell — asks for explicit per-run
  * confirmation natively. Nothing here can grant or remember approval.
  */
-let shellRunId: string | undefined;
-
-const SHELL_HINTS: Record<string, { placeholder: string; hint: string }> = {
-  argv: {
-    placeholder: "git status --short",
-    hint: "Argv execution on akho-backend, no shell: quotes group words; ; | && $(...) * are literal argument text. Output and time are capped by the backend; Cancel kills the run.",
-  },
-  "raw-shell": {
-    placeholder: "npm test 2>&1 | tail -20",
-    hint: "Raw shell is deferred by akho-backend (501): it needs per-run native confirmation the HTTP API does not have. Nothing runs in this mode; use Argv.",
-  },
-};
-
 function showTerminalNeedsProjectHint() {
   const hint = document.getElementById("welcome-terminal-hint");
   if (hint) {
@@ -4096,7 +4431,7 @@ function showPanel(next: PanelTab | null) {
   app.classList.toggle("panel-open", next !== null);
   syncChatBounds();
   if (next === "terminal") {
-    byId<HTMLInputElement>("shell-input").focus();
+    focusTerminal();
   } else if (next === "logs") {
     void refreshLogs(true);
   } else if (next === "problems") {
@@ -4244,95 +4579,240 @@ function wirePanel() {
   }, 3000);
 }
 
-function wireShellPanel() {
-  const mode = byId<HTMLSelectElement>("shell-mode");
-  const input = byId<HTMLInputElement>("shell-input");
-  const hint = byId<HTMLElement>("shell-hint");
-  const output = byId<HTMLPreElement>("shell-output");
-  const status = byId<HTMLElement>("shell-status");
-  const runButton = byId<HTMLButtonElement>("shell-run");
-  const cancelButton = byId<HTMLButtonElement>("shell-cancel");
+interface TerminalSession {
+  id: string;
+  name: string;
+  pane: HTMLPreElement;
+  offset: number;
+  exited: boolean;
+  polling?: boolean;
+}
+const terminals: TerminalSession[] = [];
+let activeTerminal: TerminalSession | undefined;
+let terminalCounter = 0;
+let terminalSplit = false;
 
-  const syncMode = () => {
-    const spec = SHELL_HINTS[mode.value];
-    input.placeholder = spec.placeholder;
-    hint.textContent = spec.hint;
+function stripAnsi(text: string): string {
+  return text
+    .replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b[()][0-9A-B]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n");
+}
+
+function terminalSize(pane: HTMLElement): { cols: number; rows: number } {
+  return {
+    cols: Math.max(20, Math.floor(pane.clientWidth / 7.2) || 80),
+    rows: Math.max(5, Math.floor(pane.clientHeight / 18) || 24),
   };
-  mode.onchange = syncMode;
-  syncMode();
+}
 
-  desktop.onShellStarted(({ runId }) => {
-    shellRunId = runId;
-    cancelButton.disabled = false;
+function renderTerminalTabs() {
+  const tabs = byId("terminal-tabs");
+  tabs.replaceChildren(
+    ...terminals.map((session) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.role = "tab";
+      tab.textContent = session.name;
+      tab.setAttribute("aria-selected", String(session === activeTerminal));
+      tab.className =
+        "terminal-tab" + (session === activeTerminal ? " active" : "");
+      tab.onclick = () => {
+        activeTerminal = session;
+        renderTerminalTabs();
+        layoutTerminals();
+        session.pane.focus();
+      };
+      return tab;
+    }),
+  );
+}
+
+function layoutTerminals() {
+  const host = byId("terminal-panes");
+  const visible = terminalSplit
+    ? terminals.slice(-2)
+    : activeTerminal
+      ? [activeTerminal]
+      : [];
+  host.replaceChildren(...visible.map((s) => s.pane));
+  for (const session of visible) {
+    const { cols, rows } = terminalSize(session.pane);
+    void desktop.terminalResize(session.id, cols, rows).catch(() => undefined);
+  }
+}
+
+async function pollTerminal(session: TerminalSession) {
+  if (session.polling) return;
+  session.polling = true;
+  try {
+    const result = await desktop.terminalOutput(session.id, session.offset);
+    if (result.data) {
+      session.offset = result.offset;
+      const atEnd =
+        session.pane.scrollTop + session.pane.clientHeight >=
+        session.pane.scrollHeight - 40;
+      session.pane.textContent = (
+        (session.pane.textContent ?? "") + stripAnsi(result.data)
+      ).slice(-200000);
+      if (atEnd) session.pane.scrollTop = session.pane.scrollHeight;
+    }
+    if (result.exited !== null && !session.exited) {
+      session.exited = true;
+      session.pane.textContent += `\n[process exited ${result.exited}]\n`;
+    }
+  } catch {
+    // Session gone after kill or workspace switch.
+  } finally {
+    session.polling = false;
+  }
+}
+
+async function newTerminal() {
+  const pane = document.createElement("pre");
+  pane.className = "terminal-pane";
+  pane.tabIndex = 0;
+  pane.setAttribute("aria-label", "Terminal");
+  byId("terminal-panes").append(pane);
+  const { cols, rows } = terminalSize(pane);
+  const { id } = await desktop.terminalCreate(cols, rows);
+  terminalCounter += 1;
+  const session: TerminalSession = {
+    id,
+    name: `bash ${terminalCounter}`,
+    pane,
+    offset: 0,
+    exited: false,
+  };
+  terminals.push(session);
+  activeTerminal = session;
+  pane.addEventListener("keydown", (event) => {
+    let data: string | undefined;
+    if (event.ctrlKey && event.key.length === 1) {
+      data = String.fromCharCode(event.key.toUpperCase().charCodeAt(0) - 64);
+    } else if (event.key === "Enter") data = "\r";
+    else if (event.key === "Backspace") data = "\x7f";
+    else if (event.key === "Tab") data = "\t";
+    else if (event.key === "ArrowUp") data = "\x1b[A";
+    else if (event.key === "ArrowDown") data = "\x1b[B";
+    else if (event.key === "ArrowRight") data = "\x1b[C";
+    else if (event.key === "ArrowLeft") data = "\x1b[D";
+    else if (event.key.length === 1 && !event.metaKey) data = event.key;
+    if (data !== undefined) {
+      event.preventDefault();
+      void desktop.terminalInput(session.id, data).catch(() => undefined);
+      setTimeout(() => void pollTerminal(session), 60);
+    }
   });
-  cancelButton.onclick = () => {
-    if (shellRunId) {
-      void desktop.shellCancel(shellRunId);
-    }
-  };
+  pane.addEventListener("click", () => {
+    activeTerminal = session;
+    renderTerminalTabs();
+  });
+  renderTerminalTabs();
+  layoutTerminals();
+  pane.focus();
+  return session;
+}
 
-  const run = async () => {
-    if (runButton.disabled) {
-      return;
-    }
-    let request: () => Promise<ShellOutcome>;
-    try {
-      if (mode.value === "argv") {
-        const parsed = parseArgvInput(input.value);
-        request = () => desktop.shellRunArgv(parsed);
-      } else {
-        const command = input.value.trim();
-        if (!command) {
-          throw new Error("Enter a shell command.");
-        }
-        request = () => desktop.shellRunRawShell({ command });
-      }
-    } catch (error) {
-      status.textContent =
-        error instanceof Error ? error.message : String(error);
-      return;
-    }
-    runButton.disabled = true;
-    status.textContent =
-      mode.value === "raw-shell" ? "Checking backend capability…" : "Running…";
-    output.textContent = "";
-    try {
-      const outcome = await request();
-      if (outcome.error) {
-        status.textContent = outcome.errorCode
-          ? `${outcome.errorCode}: ${outcome.error}`
-          : outcome.error;
-      } else {
-        const parts = [
-          outcome.killReason
-            ? `killed (${outcome.killReason})`
-            : `exit ${outcome.exitCode ?? outcome.signal ?? "?"}`,
-          `${outcome.durationMs ?? 0} ms`,
-        ];
-        if (outcome.truncated?.stdout || outcome.truncated?.stderr) {
-          parts.push("output truncated at cap");
-        }
-        status.textContent = parts.join(" · ");
-        // Output arrives already byte-capped from main; render as text.
-        output.textContent = [outcome.stdout, outcome.stderr]
-          .filter(Boolean)
-          .join("\n");
-      }
-    } catch (error) {
-      status.textContent =
-        error instanceof Error ? error.message : String(error);
-    } finally {
-      shellRunId = undefined;
-      runButton.disabled = false;
-      cancelButton.disabled = true;
-    }
+function focusTerminal() {
+  if (!terminals.length) {
+    void newTerminal().catch((error) => {
+      byId("terminal-panes").textContent = String(error?.message ?? error);
+    });
+  } else {
+    layoutTerminals();
+    activeTerminal?.pane.focus();
+  }
+}
+
+function wireShellPanel() {
+  byId("terminal-new").onclick = () => void newTerminal();
+  byId("terminal-split").onclick = async () => {
+    terminalSplit = !terminalSplit;
+    if (terminalSplit && terminals.length < 2) await newTerminal();
+    layoutTerminals();
+    activeTerminal?.pane.focus();
   };
-  runButton.onclick = () => void run();
-  input.onkeydown = (event) => {
-    if (event.key === "Enter") {
-      void run();
-    }
+  byId("terminal-kill").onclick = async () => {
+    if (!activeTerminal) return;
+    const session = activeTerminal;
+    await desktop.terminalKill(session.id);
+    terminals.splice(terminals.indexOf(session), 1);
+    activeTerminal = terminals[terminals.length - 1];
+    renderTerminalTabs();
+    layoutTerminals();
+    activeTerminal?.pane.focus();
   };
+  setInterval(() => {
+    if (openPanel === "terminal")
+      for (const session of terminals) void pollTerminal(session);
+  }, 150);
+  wirePanelResize();
+}
+
+function wirePanelResize() {
+  const panel = byId("bottom-panel");
+  const saved = Number(localStorage.getItem("akho.panelHeight"));
+  if (saved >= 120) panel.style.setProperty("--panel-height", `${saved}px`);
+  let startY = 0;
+  let startHeight = 0;
+  let maximized = false;
+  let restoreHeight = 0;
+  const setPanelHeight = (height: number) => {
+    const clamped = Math.min(window.innerHeight * 0.8, Math.max(120, height));
+    panel.style.setProperty("--panel-height", `${clamped}px`);
+    localStorage.setItem("akho.panelHeight", String(Math.round(clamped)));
+    layoutTerminals();
+  };
+  const startResize = (event: PointerEvent) => {
+    if (openPanel === null) return;
+    event.preventDefault();
+    const rect = panel.getBoundingClientRect();
+    startY = event.clientY;
+    startHeight = rect.height;
+    const move = (e: PointerEvent) =>
+      setPanelHeight(startHeight + (startY - e.clientY));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const handle = byId("panel-resize-handle");
+  handle.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    startResize(event);
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowUp" ? 16 : -16;
+    setPanelHeight(panel.getBoundingClientRect().height + delta);
+  });
+  panel.addEventListener("pointerdown", (event) => {
+    const rect = panel.getBoundingClientRect();
+    if (event.clientY - rect.top > 6) return;
+    startResize(event);
+  });
+  panel.addEventListener("dblclick", (event) => {
+    const rect = panel.getBoundingClientRect();
+    if (event.clientY - rect.top > 6) return;
+    if (maximized) {
+      panel.style.setProperty("--panel-height", `${restoreHeight}px`);
+      maximized = false;
+    } else {
+      restoreHeight = rect.height;
+      panel.style.setProperty(
+        "--panel-height",
+        `${Math.floor(window.innerHeight * 0.8)}px`,
+      );
+      maximized = true;
+    }
+    layoutTerminals();
+  });
 }
 
 function chatCommand(messageType: string, data: unknown = undefined) {
@@ -4356,7 +4836,7 @@ async function commandsFor(): Promise<Command[]> {
       .filter((p) => p.id === state.activeId)
       .map((p) => ({
         label: "Close Folder",
-        hint: p.path,
+        hint: p.displayPath ?? p.hostPath ?? p.path,
         run: () => closeFolder(p),
       })),
     ...(inProject
@@ -4543,7 +5023,7 @@ async function commandsFor(): Promise<Command[]> {
     { label: "Home", run: () => desktop.activate(null) },
     ...state.projects.map((p) => ({
       label: `Switch to ${p.name}`,
-      hint: p.path,
+      hint: p.displayPath ?? p.hostPath ?? p.path,
       run: () => desktop.activate(p.id),
     })),
     ...recent
@@ -4817,12 +5297,14 @@ function runShortcut(command: string) {
 
 async function init() {
   const showExplorer = window.innerWidth >= 1100;
+  sidebarPanel = showExplorer ? "explorer" : null;
   app.classList.toggle("no-explorer", !showExplorer);
   split = mountWorkspaceSplit(
     byId("workspace-split"),
     { explorer: byId("explorer"), editor: byId("editor-pane"), chat: chatSlot },
     showExplorer,
   );
+  setSidebarPanel(sidebarPanel);
   initializeEditorGroupWorkbench();
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-command]",
@@ -4865,7 +5347,23 @@ async function init() {
     if (folderBrowserParent !== null) void showOpenFolder(folderBrowserParent);
   };
   byId("folder-browser-open").onclick = () =>
-    void openFolderEntry(folderBrowserPath);
+    void openFolderEntry(folderBrowserSelected || folderBrowserPath);
+  byId("folder-browser-cancel").onclick = cancelOpenFolder;
+  byId<HTMLInputElement>("folder-browser-filter").oninput = renderFolderEntries;
+  for (const view of ["list", "grid"] as const) {
+    byId("folder-browser-view-" + view).onclick = () => {
+      folderBrowserView = view;
+      localStorage.setItem("akho.folderBrowserView", view);
+      renderFolderEntries();
+    };
+  }
+  byId("folder-browser-go").onclick = () =>
+    void showOpenFolder(
+      byId<HTMLInputElement>("folder-browser-input").value.trim(),
+    );
+  byId<HTMLInputElement>("folder-browser-input").onkeydown = (event) => {
+    if (event.key === "Enter") byId("folder-browser-go").click();
+  };
   for (const overlay of overlays) {
     overlay.onclick = (event) => {
       if (event.target === overlay) {
@@ -4977,6 +5475,7 @@ async function init() {
   byId("previous-change").onclick = () => goToChange(-1);
   byId("next-change").onclick = () => goToChange(1);
   byId("reject-change").onclick = rejectCurrentChange;
+  byId("accept-change").onclick = acceptCurrentChange;
   byId("undo-change").onclick = undoRejectedChange;
 
   const reviewShortcuts: Record<string, () => void> = {
@@ -5090,14 +5589,6 @@ async function init() {
       closeReview(state);
     }
   });
-  for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#mode-segmented button",
-  )) {
-    button.onclick = () => {
-      syncModeSegmented(button.dataset.mode);
-      desktop.sendToChat("desktop/setMode", { mode: button.dataset.mode });
-    };
-  }
   desktop.onCommand(runShortcut);
   desktop.onProjects((state) => {
     renderProjectTabs(state);

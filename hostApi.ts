@@ -75,12 +75,28 @@ export interface FolderListing {
   root: string;
   path: string;
   parent: string | null;
-  entries: { name: string; path: string }[];
+  warning?: string;
+  entries: { name: string; path: string; isDir: boolean }[];
+}
+
+export interface SshHostInfo {
+  host: string;
+  user?: string;
+  sshPort?: number;
+  remotePort?: number;
+  source?: string;
+  connected: boolean;
+  models: string[];
+  ollamaUrl?: string;
+  approvalUrl?: string;
+  error?: string;
 }
 
 export interface ProjectInfo {
   id: string;
   path: string;
+  hostPath?: string;
+  displayPath?: string;
   name: string;
 }
 
@@ -154,6 +170,8 @@ export interface ProviderInfo {
   hasKey: boolean;
   ssh?: SshConnection;
   sshStatus?: SshStatus;
+  origin?: "ssh";
+  originName?: string;
 }
 
 export interface PlaintextSecretInfo {
@@ -237,6 +255,8 @@ export interface GitState {
     subject: string;
     author: string;
     date: string;
+    parents: string[];
+    refs: string[];
   }[];
   stashes: { index: number; message: string }[];
   error?: string;
@@ -330,6 +350,17 @@ export interface HostApi {
   closeProject(id: string): Promise<void>;
   openFolder(): Promise<void>;
   browseFolders(path?: string): Promise<FolderListing>;
+  sshHosts(): Promise<SshHostInfo[]>;
+  connectSsh(
+    host: string,
+    disconnect?: boolean,
+    machine?: {
+      user?: string;
+      sshPort?: number;
+      remotePort?: number;
+      save?: boolean;
+    },
+  ): Promise<SshHostInfo>;
   openFolderPath(path: string): Promise<void>;
   openRecent(path: string): Promise<void>;
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
@@ -363,6 +394,14 @@ export interface HostApi {
   shellRunArgv(request: unknown): Promise<ShellOutcome>;
   shellRunRawShell(request: unknown): Promise<ShellOutcome>;
   shellCancel(runId: string): Promise<boolean>;
+  terminalCreate(cols: number, rows: number): Promise<{ id: string }>;
+  terminalInput(id: string, data: string): Promise<void>;
+  terminalOutput(
+    id: string,
+    offset: number,
+  ): Promise<{ data: string; offset: number; exited: number | null }>;
+  terminalResize(id: string, cols: number, rows: number): Promise<void>;
+  terminalKill(id: string): Promise<void>;
   onShellStarted(
     handler: (started: { runId: string; kind: string }) => void,
   ): void;
@@ -428,6 +467,7 @@ export function createHostApi(): HostApi {
     sshStatus: [] as (() => void)[],
   };
   let socket: WebSocket | undefined;
+  let chatFrameReloaded = false;
   let socketWorkspace = "";
   const pending = new Map<
     string,
@@ -514,7 +554,14 @@ export function createHostApi(): HostApi {
 
   function storedOllamaUrl(): string {
     const stored = localStorage.getItem("akho.ollamaUrl")?.trim() ?? "";
-    return URL.canParse(stored) ? stored : "http://127.0.0.1:11434";
+    if (
+      !URL.canParse(stored) ||
+      /^https?:\/\/(127\.0\.0\.1|localhost):11434\/?$/.test(stored)
+    ) {
+      localStorage.removeItem("akho.ollamaUrl");
+      return "http://host.docker.internal:11434";
+    }
+    return stored;
   }
 
   async function api(path: string, init: RequestInit = {}): Promise<any> {
@@ -569,15 +616,20 @@ export function createHostApi(): HostApi {
 
   function connectSocket() {
     if (!activeId || socketWorkspace === activeId) return;
-    socket?.close();
+    const previous = socket;
+    if (previous?.readyState === WebSocket.OPEN) previous.close();
+    else if (previous && previous.readyState === WebSocket.CONNECTING) {
+      previous.onopen = () => previous.close();
+    }
     socketWorkspace = activeId;
     const base = backendUrl
       ? backendUrl.replace(/^http/, "ws")
       : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
-    socket = new WebSocket(
+    const current = new WebSocket(
       `${base}/ws?workspace=${encodeURIComponent(activeId)}`,
     );
-    socket.onmessage = (event) => {
+    socket = current;
+    current.onmessage = (event) => {
       let msg: any;
       try {
         msg = JSON.parse(String(event.data));
@@ -599,7 +651,7 @@ export function createHostApi(): HostApi {
         }
         return;
       }
-      switch (msg.messageType) {
+      switch (String(msg.messageType).replace(/^host\//, "desktop/")) {
         case "desktop/planState":
           handlers.planState.forEach((h) => h(msg.data));
           break;
@@ -631,8 +683,9 @@ export function createHostApi(): HostApi {
         }
       }
     };
-    socket.onclose = () => {
-      if (socketWorkspace === activeId) socketWorkspace = "";
+    current.onclose = () => {
+      if (socket !== current) return;
+      socketWorkspace = "";
       for (const waiter of pending.values()) {
         waiter.reject(new Error("akho-backend WebSocket closed"));
       }
@@ -647,8 +700,84 @@ export function createHostApi(): HostApi {
       activeId = workspaces[0]?.id ?? null;
     }
     if (activeId) localStorage.setItem("akho.activeWorkspace", activeId);
+    if (activeId && !chatFrameReloaded) {
+      chatFrameReloaded = true;
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      if (frame) {
+        frame.src = `/chat/?workspace=${encodeURIComponent(activeId)}&reload=${Date.now()}`;
+      }
+    }
     connectSocket();
+    installSshBridge();
     return state();
+  }
+
+  function installSshBridge() {
+    const frame = document.getElementById(
+      "chat-frame",
+    ) as HTMLIFrameElement | null;
+    if (!frame) return;
+    const install = () => {
+      try {
+        (frame.contentWindow as any).desktopSshMachines = {
+          async list() {
+            const hosts = await host.sshHosts();
+            return hosts
+              .filter((entry: any) => entry.source === "saved")
+              .map((entry: any) => ({
+                id: entry.host,
+                label: entry.host,
+                state: entry.connected ? "connected" : "disconnected",
+                detail: entry.connected
+                  ? `Connected · ${entry.models.length} models`
+                  : entry.error || "Disconnected · 0 models",
+                approvalUrl: entry.approvalUrl,
+              }));
+          },
+          async setConnected(id: string, connected: boolean) {
+            const hosts = await host.sshHosts();
+            const machine = hosts.find((entry: any) => entry.host === id);
+            if (!machine) throw new Error(`unknown SSH device ${id}`);
+            if (connected) {
+              const result = await host.saveProvider({
+                title: machine.host,
+                ssh: {
+                  mode: "managed",
+                  host: machine.host,
+                  user: machine.user,
+                  sshPort: machine.sshPort,
+                  remotePort: machine.remotePort ?? 11434,
+                  autoConnect: false,
+                },
+              });
+              if (result.warning?.includes("approval needed")) {
+                throw new Error(result.warning);
+              }
+            } else {
+              await host.connectSsh(machine.host, true, {
+                user: machine.user,
+                sshPort: machine.sshPort,
+                remotePort: machine.remotePort,
+              });
+              const info = await host.settings();
+              for (const provider of info.providers) {
+                if (
+                  provider.origin === "ssh" &&
+                  provider.originName === machine.host
+                ) {
+                  await host.removeProvider(provider.id);
+                }
+              }
+            }
+            return this.list();
+          },
+        };
+      } catch {}
+    };
+    frame.addEventListener("load", install);
+    install();
   }
 
   function activeWorkspace(): ProjectInfo {
@@ -685,7 +814,11 @@ export function createHostApi(): HostApi {
     async info() {
       await loadWorkspaces();
       const workspace = activeWorkspace();
-      return { path: workspace.path, name: workspace.name, branch: "" };
+      return {
+        path: workspace.displayPath ?? workspace.hostPath ?? workspace.path,
+        name: workspace.name,
+        branch: "",
+      };
     },
     async list(dir) {
       const body = await api(
@@ -796,7 +929,26 @@ export function createHostApi(): HostApi {
     fileEdited(_projectId, edit) {
       sendEnvelope("files/smallEdit", edit);
     },
-    layout() {},
+    layout(bounds: { x: number; y: number; width: number; height: number }) {
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      const settings = document.getElementById("settings-main");
+      if (!frame) return;
+      if (settings?.dataset.tab) {
+        Object.assign(frame.style, {
+          position: "fixed",
+          left: bounds.x + "px",
+          top: bounds.y + "px",
+          width: bounds.width + "px",
+          height: bounds.height + "px",
+          zIndex: "60",
+          visibility: "",
+        });
+      } else {
+        frame.removeAttribute("style");
+      }
+    },
     setChatVisible(visible) {
       const frame = document.getElementById(
         "chat-frame",
@@ -835,8 +987,11 @@ export function createHostApi(): HostApi {
         "chat-frame",
       ) as HTMLIFrameElement | null;
       if (frame && id) {
-        const src = `/chat/?workspace=${encodeURIComponent(id)}`;
-        if (!frame.src.endsWith(src)) frame.src = src;
+        localStorage.setItem("akho.activeWorkspace", id);
+        frame.contentWindow?.postMessage(
+          { type: "akho/workspace", workspaceId: id },
+          location.origin,
+        );
       }
       if (id) {
         closed.delete(id);
@@ -863,9 +1018,27 @@ export function createHostApi(): HostApi {
       await loadWorkspaces();
       await host.activate(body.workspace.id);
     },
+    async sshHosts() {
+      const body = await api("/api/ssh/status");
+      return body.hosts ?? [];
+    },
+    async connectSsh(host, disconnect = false, machine) {
+      const response = await fetch(`${backendUrl}/api/ssh/connect`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ host, disconnect, ...machine }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok && !body?.approvalUrl) {
+        throw new Error(
+          body?.error ?? `SSH connect failed (${response.status})`,
+        );
+      }
+      return body;
+    },
     async openFolder() {
       const path = window.prompt(
-        "Folder under the mounted workspaces root, for example cont_dev",
+        "Absolute folder path on the host, for example /home/you/project",
       );
       if (!path) return;
       await host.openFolderPath(path.trim());
@@ -881,15 +1054,38 @@ export function createHostApi(): HostApi {
     async recent() {
       await loadWorkspaces();
       return workspaces
-        .filter((w) => !forgotten.has(w.path))
-        .map((w) => ({ path: w.path, name: w.name, exists: true }));
+        .filter((w) => !forgotten.has(w.displayPath ?? w.hostPath ?? w.path))
+        .map((w) => ({
+          path: w.displayPath ?? w.hostPath ?? w.path,
+          name: w.name,
+          exists: true,
+        }));
     },
     async forgetRecent(path) {
       forgotten.add(path);
       localStorage.setItem("akho.forgotten", JSON.stringify([...forgotten]));
     },
     async ollamaStatus(url) {
-      const target = url?.trim() || storedOllamaUrl();
+      if (!url?.trim()) {
+        try {
+          const body = await api("/api/ollama/health");
+          return {
+            url: body.url ?? storedOllamaUrl(),
+            models: body.ok ? (body.models ?? []) : null,
+            error: body.ok
+              ? undefined
+              : (body.error ??
+                `backend Ollama health ${body.status ?? "failed"}`),
+          } as any;
+        } catch (error) {
+          return {
+            url: storedOllamaUrl(),
+            models: null,
+            error: String((error as Error)?.message ?? error),
+          } as any;
+        }
+      }
+      const target = url.trim();
       try {
         const result = await requestEnvelope("config/testCustomProvider", {
           apiBase: ollamaBase(target),
@@ -907,17 +1103,20 @@ export function createHostApi(): HostApi {
         "config/listCustomProviderModels",
         undefined,
       );
+      const health = await api("/api/ollama/health").catch(() => null);
       return {
-        ollamaUrl: storedOllamaUrl(),
+        ollamaUrl: health?.url ?? storedOllamaUrl(),
         configPath: "akho-backend server-side config",
-        canStoreKeys: false,
+        canStoreKeys: true,
         providers: (entries ?? []).map((entry) => ({
           id: providerId(entry),
-          provider: "openai",
+          provider: (entry as any).provider ?? "openai",
           title: entry.name,
           models: [entry.model],
           apiBase: entry.apiBase,
           hasKey: Boolean(entry.hasKey),
+          origin: (entry as any).origin,
+          originName: (entry as any).originName,
         })),
       };
     },
@@ -938,20 +1137,64 @@ export function createHostApi(): HostApi {
     },
     async saveProvider(input: any) {
       if (input?.ssh) {
-        const caps = await capabilities();
-        return unavailable(
-          "ssh provider",
-          caps?.ssh?.reason ??
-            "SSH tunnels stay host-side; the backend holds no user SSH keys",
-        );
-      }
-      if (input?.apiKey) {
-        throw new Error(
-          "provider key not saved: akho-backend has no secret store " +
-            "endpoint, and plaintext keys are refused rather than " +
-            "written to config. Supply the key via a backend " +
-            "environment secret reference instead.",
-        );
+        const ssh = input.ssh;
+        const hostName = String(ssh.host ?? "").trim();
+        const result = await host.connectSsh(hostName, false, {
+          user: ssh.user ? String(ssh.user) : undefined,
+          sshPort: ssh.sshPort ? Number(ssh.sshPort) : undefined,
+          remotePort: ssh.remotePort ? Number(ssh.remotePort) : undefined,
+          save: true,
+        });
+        if (result.approvalUrl) {
+          return {
+            hasKey: false,
+            persisted: true,
+            warning: `Tailscale check approval needed: ${result.approvalUrl} Approve it, then click Connect for ${hostName}.`,
+          };
+        }
+        if (!result.connected || !result.ollamaUrl) {
+          throw new Error(result.error ?? `SSH connect to ${hostName} failed`);
+        }
+        const title = String(input.title ?? hostName).trim() || hostName;
+        // Register as provider ollama at the tunnel root, not openai
+        // at /v1: only the Ollama provider reads /api/show metadata
+        // (thinking, vision, tools, context) and sends think options.
+        const apiBase = String(result.ollamaUrl).replace(/\/+$/, "");
+        const existing: CustomProviderModel[] =
+          (await requestEnvelope(
+            "config/listCustomProviderModels",
+            undefined,
+          ).catch(() => [])) ?? [];
+        for (const model of result.models) {
+          if (
+            existing.some(
+              (entry) =>
+                entry.name === model &&
+                entry.model === model &&
+                entry.apiBase === apiBase,
+            )
+          ) {
+            continue;
+          }
+          const added = await requestEnvelope("config/addCustomProviderModel", {
+            name: model,
+            apiBase,
+            model,
+            provider: "ollama",
+            origin: "ssh",
+            originName: title,
+          });
+          if (added?.error || added?.added === false) {
+            throw new Error(
+              added.error ?? `backend refused SSH model ${model}`,
+            );
+          }
+        }
+        return {
+          hasKey: false,
+          persisted: true,
+          warning: `SSH tunnel connected, ${result.models.length} models discovered live from ${hostName}.`,
+        };
       }
       const models = (input?.models ?? [])
         .map((m: string) => String(m).trim())
@@ -982,6 +1225,27 @@ export function createHostApi(): HostApi {
       }
       const name = String(input?.title ?? "Custom provider").trim();
       const original = input?.id ? parseProviderId(input.id) : undefined;
+      let secretName: string | undefined;
+      let secretRef: string | undefined;
+      if (input?.apiKey) {
+        const slug =
+          name
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .replace(/^_+|_+$/g, "")
+            .slice(0, 40) || "PROVIDER";
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < apiBase.length; i++) {
+          hash ^= apiBase.charCodeAt(i);
+          hash = Math.imul(hash, 0x01000193) >>> 0;
+        }
+        secretName = `CUSTOM_${slug}_${hash.toString(16).toUpperCase().padStart(8, "0").slice(0, 6)}_API_KEY`;
+        secretRef = `\${{ secrets.${secretName} }}`;
+        await api("/api/secrets", {
+          method: "POST",
+          body: JSON.stringify({ name: secretName, value: input.apiKey }),
+        });
+      }
       for (const [index, model] of models.entries()) {
         const result =
           original && index === 0
@@ -994,12 +1258,14 @@ export function createHostApi(): HostApi {
                 name,
                 apiBase,
                 model,
+                ...(secretName ? { secretName, secretRef } : {}),
                 clearKey: Boolean(input?.clearKey) || undefined,
               })
             : await requestEnvelope("config/addCustomProviderModel", {
                 name,
                 apiBase,
                 model,
+                ...(secretName ? { secretName, secretRef } : {}),
               });
         if (
           result?.error ||
@@ -1009,7 +1275,7 @@ export function createHostApi(): HostApi {
           throw new Error(result.error ?? "backend refused the provider");
         }
       }
-      return { hasKey: false, persisted: true };
+      return { hasKey: Boolean(secretName), persisted: true };
     },
     async removeProvider(id) {
       const entry = parseProviderId(id);
@@ -1036,12 +1302,8 @@ export function createHostApi(): HostApi {
             detail: result?.error?.message ?? "provider test failed",
           };
     },
-    async setSshConnected(_id, connected) {
-      if (!connected) {
-        const status = await api("/api/ssh/status").catch(() => null);
-        if (status && status.capability === false) return;
-      }
-      await api("/api/ssh/connect", { method: "POST", body: "{}" });
+    async setSshConnected(id, connected) {
+      await host.connectSsh(id, !connected);
     },
     onSshStatus(handler) {
       handlers.sshStatus.push(handler);
@@ -1119,6 +1381,38 @@ export function createHostApi(): HostApi {
       });
       throw new Error("shell.raw: backend accepted raw shell unexpectedly");
     },
+    async terminalCreate(cols, rows) {
+      return api(`/api/workspaces/${await workspaceId()}/terminal`, {
+        method: "POST",
+        body: JSON.stringify({ cols, rows }),
+      });
+    },
+    async terminalInput(id, data) {
+      await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/input`, {
+        method: "POST",
+        body: JSON.stringify({ data }),
+      });
+    },
+    async terminalOutput(id, offset) {
+      return api(
+        `/api/workspaces/${await workspaceId()}/terminal/${id}/output?offset=${offset}`,
+      );
+    },
+    async terminalResize(id, cols, rows) {
+      await api(
+        `/api/workspaces/${await workspaceId()}/terminal/${id}/resize`,
+        {
+          method: "POST",
+          body: JSON.stringify({ cols, rows }),
+        },
+      );
+    },
+    async terminalKill(id) {
+      await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/kill`, {
+        method: "POST",
+        body: "{}",
+      }).catch(() => undefined);
+    },
     async shellCancel(runId) {
       const body = await api(
         `/api/workspaces/${await workspaceId()}/shell/cancel`,
@@ -1159,6 +1453,19 @@ export function createHostApi(): HostApi {
     },
     onModelState(handler) {
       handlers.modelState.push(handler);
+      window.addEventListener("message", (event) => {
+        if (event.origin !== location.origin) return;
+        let msg: any;
+        try {
+          msg = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        const type = String(msg.messageType).replace(/^host\//, "desktop/");
+        if (type === "desktop/modelState") handler(msg.data);
+        if (type === "desktop/planState")
+          handlers.planState.forEach((h) => h(msg.data));
+      });
     },
     onPlanState(handler) {
       handlers.planState.push(handler);

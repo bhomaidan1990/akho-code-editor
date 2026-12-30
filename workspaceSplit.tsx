@@ -40,7 +40,7 @@ export function mountWorkspaceSplit(
     if (!sizes) {
       if (host.clientWidth === 0) return;
       const explorer = Math.round(
-        Math.min(300, Math.max(200, window.innerWidth * 0.17)),
+        Math.min(340, Math.max(300, window.innerWidth * 0.22)),
       );
       const chat = Math.round(Math.min(580, window.innerWidth * 0.34));
       sizes = [
@@ -60,7 +60,7 @@ export function mountWorkspaceSplit(
         >
           <Allotment.Pane
             visible={showExplorer}
-            minSize={160}
+            minSize={280}
             preferredSize={explorer}
             priority={LayoutPriority.Low}
           >
