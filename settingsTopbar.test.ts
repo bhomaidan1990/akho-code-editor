@@ -43,7 +43,7 @@ test("mode selector lives in chatbox, not topbar", () => {
 });
 
 test("disconnected SSH publishes zero models", () => {
-  assert.match(workbench, /Disconnected · 0 models/);
+  assert.match(workbench, /SSH disconnected · 0 models/);
   assert.match(workbench, /const stale = info\.providers\.filter/);
   assert.match(workbench, /host\.connected/);
 });
@@ -131,4 +131,16 @@ test("Close Folder is disabled without an open workspace on every surface", () =
   assert.match(workbench, /\{ id: "close-folder", label: "Close Folder", disabled: !activeProjectId \}/);
   assert.match(css, /#palette-list li\.disabled/);
   assert.match(css, /\.file-menu button:hover:not\(:disabled\)/);
+});
+
+test("Source Control rail is a narrow elegant icon only", () => {
+  const rail = index.match(/<nav id="workspace-nav"[\s\S]*?<\/nav>/)![0];
+  const button = rail.match(/<button[\s\S]*?data-command="toggle-git"[\s\S]*?<\/button>/)![0];
+  assert.match(button, /aria-label="Source Control"/);
+  assert.match(button, /title="Source Control"/);
+  assert.doesNotMatch(button, />\s*Git\s*</);
+  assert.match(button, /viewBox="0 0 22 30"/);
+  assert.match(css, /\.git-rail-button svg \{ width: 22px; height: 30px; stroke-width: 1\.5; \}/);
+  assert.match(css, /\.git-badge \{[\s\S]*?right: -14px;[\s\S]*?bottom: -6px;/);
+  assert.match(workbench, /Source Control, \$\{count\} changes/);
 });

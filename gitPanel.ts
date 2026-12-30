@@ -108,8 +108,74 @@ function button(
   const node = el("button", "button secondary small git-btn", label);
   node.type = "button";
   node.title = title;
+  node.setAttribute("aria-label", title);
   node.disabled = disabled;
   node.onclick = onClick;
+  return node;
+}
+
+const ICON_PATHS: Record<string, string> = {
+  refresh: "M13 2.5v3h-3M13 5.5a5 5 0 1 0 1 4",
+  fetch: "M8 2v7M5.5 6.5 8 9l2.5-2.5M3 13.5h10",
+  pull: "M8 2v8M5 7l3 3 3-3M3 13.5h10",
+  push: "M8 10V2M5 5l3-3 3 3M3 13.5h10",
+  branch: "M5 3v10M5 5c4 0 6-1 6-3M11 8v5",
+  plus: "M8 3v10M3 8h10",
+  minus: "M3 8h10",
+  trash: "M3 4h10M6 4V2.5h4V4M4.5 4l.7 9h5.6l.7-9",
+  discard: "M6 3 3.5 5.5 6 8M3.5 5.5H10a3.5 3.5 0 0 1 0 7H6",
+  check: "m3 8.5 3.5 3.5L13 4.5",
+  chevron: "m4 6 4 4 4-4",
+  diff: "M5 2v12M11 2v12M5 6h6M5 10h6",
+  close: "m4 4 8 8M12 4l-8 8",
+};
+
+function icon(name: string): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "git-icon");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICON_PATHS[name] ?? "");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.3");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  if (name === "branch") {
+    for (const [cx, cy] of [[5, 3], [5, 13], [11, 8]] as const) {
+      const circle = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "circle",
+      );
+      circle.setAttribute("cx", String(cx));
+      circle.setAttribute("cy", String(cy));
+      circle.setAttribute("r", "1.6");
+      circle.setAttribute("fill", "none");
+      circle.setAttribute("stroke", "currentColor");
+      circle.setAttribute("stroke-width", "1.3");
+      svg.append(circle);
+    }
+  }
+  return svg;
+}
+
+function iconButton(
+  name: string,
+  title: string,
+  onClick: () => void,
+  disabled = false,
+): HTMLButtonElement {
+  const node = el("button", "git-icon-btn");
+  node.type = "button";
+  node.title = title;
+  node.setAttribute("aria-label", title);
+  node.disabled = disabled;
+  node.onclick = onClick;
+  node.append(icon(name));
   return node;
 }
 
@@ -124,15 +190,12 @@ export function renderGitPanel(
 ): void {
   container.replaceChildren();
   const head = el("div", "git-head");
-  head.append(el("strong", undefined, "Source Control"));
-  head.append(
-    button(
-      "Refresh",
-      "Refresh git status",
-      () => void handlers.refresh(),
-      busy,
-    ),
+  head.append(el("span", "git-title", "Source Control"));
+  const headActions = el("span", "git-head-actions");
+  headActions.append(
+    iconButton("refresh", "Refresh", () => void handlers.refresh(), busy),
   );
+  head.append(headActions);
   container.append(head);
   if (message) container.append(el("div", "git-message", message));
   if (!state) {
@@ -185,11 +248,11 @@ export function renderGitPanel(
       });
     }
   };
-  branchRow.append(branchSelect);
+  branchRow.append(icon("branch"), branchSelect);
   branchRow.append(
-    button(
+    iconButton(
+      "plus",
       "New branch",
-      "Create and switch to a new branch",
       () => {
         const name = window.prompt("New branch name");
         if (name) {
@@ -208,23 +271,12 @@ export function renderGitPanel(
     ),
   );
 
-  const remoteRow = el("div", "git-row");
-  remoteRow.append(
-    button(
-      "↻ Fetch",
-      "git fetch --prune",
-      () => void handlers.action({ action: "fetch" }),
-      busy,
-    ),
-    button(
-      "↓ Pull",
-      "git pull --ff-only",
-      () => void handlers.action({ action: "pull" }),
-      busy,
-    ),
-    button(
-      "↑ Push",
-      "git push, never force",
+  headActions.append(
+    iconButton("fetch", "Fetch", () => void handlers.action({ action: "fetch" }), busy),
+    iconButton("pull", "Pull", () => void handlers.action({ action: "pull" }), busy),
+    iconButton(
+      "push",
+      "Push",
       () => {
         const protectedBranch = !!state.protectedBranch;
         if (
@@ -241,28 +293,47 @@ export function renderGitPanel(
       busy,
     ),
   );
-  container.append(remoteRow);
 
-  const commitBox = el("textarea", "git-commit-box");
+  const groups = groupGitChanges(state.files);
+  const commitBox = el("input", "git-commit-box");
   commitBox.id = "git-commit-message";
   commitBox.name = "git-commit-message";
   commitBox.autocomplete = "off";
-  commitBox.placeholder = "Commit message";
+  commitBox.placeholder = `Message (Ctrl+Enter to commit on ${current})`;
   commitBox.setAttribute("aria-label", "Commit message");
-  commitBox.rows = 2;
   commitBox.disabled = busy;
-  const groups = groupGitChanges(state.files);
-  container.append(
-    commitBox,
-    button(
-      "Commit staged",
-      "Commit staged changes",
-      () => {
-        void handlers.action({ action: "commit", message: commitBox.value });
-      },
-      busy || groups.staged.length === 0,
-    ),
+  const doCommit = () =>
+    void handlers.action({ action: "commit", message: commitBox.value });
+  commitBox.onkeydown = (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (groups.staged.length) doCommit();
+    }
+  };
+  const split = el("div", "git-commit-split");
+  const commitMain = el("button", "git-commit-main");
+  commitMain.type = "button";
+  commitMain.title = "Commit staged";
+  commitMain.setAttribute("aria-label", "Commit staged");
+  commitMain.disabled = busy || groups.staged.length === 0;
+  commitMain.onclick = doCommit;
+  commitMain.append(icon("check"), el("span", undefined, "Commit"));
+  const menu = el("div", "git-commit-menu");
+  menu.hidden = true;
+  const menuCommit = button("Commit staged", "Commit staged", doCommit, busy || groups.staged.length === 0);
+  const menuStash = button(
+    "Stash changes",
+    "Stash including untracked",
+    () => void handlers.action({ action: "stashPush" }),
+    busy || !state.files.length,
   );
+  menu.append(menuCommit, menuStash);
+  const chevron = iconButton("chevron", "More commit actions", () => {
+    menu.hidden = !menu.hidden;
+  }, busy);
+  chevron.className = "git-commit-chevron";
+  split.append(commitMain, chevron, menu);
+  container.append(commitBox, split);
   if (state.history[0]) {
     container.append(
       el(
@@ -273,94 +344,105 @@ export function renderGitPanel(
     );
   }
 
+  if (state.files.length) {
+    const changesHead = el("div", "git-changes-head");
+    changesHead.append(
+      el("span", "git-group-name", "Changes"),
+      el("span", "git-count-pill", String(state.files.length)),
+    );
+    const changesActions = el("span", "git-head-actions");
+    changesActions.append(
+      iconButton(
+        "discard",
+        "Discard all changes",
+        () => {
+          if (!window.confirm("Discard all changes?")) return;
+          void (async () => {
+            for (const file of [...groups.changes, ...groups.conflicts])
+              await handlers.action({ action: "discard", path: file.path, confirm: true });
+            for (const file of groups.untracked)
+              await handlers.action({ action: "deleteUntracked", path: file.path, confirm: true });
+          })();
+        },
+        busy,
+      ),
+      iconButton(
+        "plus",
+        "Stage all changes",
+        () => {
+          void (async () => {
+            for (const file of [...groups.changes, ...groups.untracked, ...groups.conflicts])
+              await handlers.action({ action: "stage", path: file.path });
+          })();
+        },
+        busy,
+      ),
+      iconButton("refresh", "Refresh", () => void handlers.refresh(), busy),
+    );
+    changesHead.append(changesActions);
+    container.append(changesHead);
+  }
   const renderGroup = (
     title: string,
     files: GitFileChange[],
     staged: boolean,
   ) => {
     if (!files.length) return;
-    container.append(el("h3", "git-group-title", `${title} (${files.length})`));
+    const groupHead = el("div", "git-group-head");
+    groupHead.append(
+      el("h3", "git-group-title", title),
+      el("span", "git-count-pill", String(files.length)),
+    );
+    container.append(groupHead);
     for (const file of files) {
       const row = el("div", "git-file-row");
-      const letter = staged ? file.index : file.worktree;
-      const name = button(
-        `${letter} ${file.path}`,
-        "Open diff",
-        () => void handlers.openDiff(file, staged),
-        busy,
-      );
+      row.title = file.path;
+      const letter = title === "Untracked" ? "U" : staged ? file.index : file.worktree;
+      const slash = file.path.lastIndexOf("/");
+      const baseName = slash >= 0 ? file.path.slice(slash + 1) : file.path;
+      const dirName = slash >= 0 ? file.path.slice(0, slash) : "";
+      const name = button(baseName, "Open diff", () => void handlers.openDiff(file, staged), busy);
       name.className = "git-file-name";
       row.append(name);
+      if (dirName) row.append(el("span", "git-file-dir", dirName));
       if (file.additions !== undefined || file.deletions !== undefined) {
         row.append(
-          el(
-            "span",
-            "git-counts muted",
-            `+${file.additions ?? 0} -${file.deletions ?? 0}`,
-          ),
+          el("span", "git-counts muted", `+${file.additions ?? 0} -${file.deletions ?? 0}`),
         );
       }
+      const actions = el("span", "git-file-actions");
+      actions.append(
+        iconButton("diff", "Open diff", () => void handlers.openDiff(file, staged), busy),
+      );
       if (title === "Untracked") {
-        row.append(
-          button(
-            "Stage",
-            "Stage file",
-            () => void handlers.action({ action: "stage", path: file.path }),
-            busy,
-          ),
-          button(
-            "Delete",
-            "Delete untracked file",
-            () => {
-              if (window.confirm(`Delete untracked file ${file.path}?`)) {
-                void handlers.action({
-                  action: "deleteUntracked",
-                  path: file.path,
-                  confirm: true,
-                });
-              }
-            },
-            busy,
-          ),
+        actions.append(
+          iconButton("plus", "Stage file", () => void handlers.action({ action: "stage", path: file.path }), busy),
+          iconButton("trash", "Delete untracked file", () => {
+            if (window.confirm(`Delete untracked file ${file.path}?`)) {
+              void handlers.action({ action: "deleteUntracked", path: file.path, confirm: true });
+            }
+          }, busy),
         );
       } else if (staged) {
-        row.append(
-          button(
-            "Unstage",
-            "Unstage file",
-            () => void handlers.action({ action: "unstage", path: file.path }),
-            busy,
-          ),
+        actions.append(
+          iconButton("minus", "Unstage file", () => void handlers.action({ action: "unstage", path: file.path }), busy),
         );
       } else {
-        row.append(
-          button(
-            "Stage",
-            "Stage file",
-            () => void handlers.action({ action: "stage", path: file.path }),
-            busy,
-          ),
-          button(
-            "Discard",
-            "Discard worktree changes",
-            () => {
-              if (window.confirm(`Discard changes in ${file.path}?`)) {
-                void handlers.action({
-                  action: "discard",
-                  path: file.path,
-                  confirm: true,
-                });
-              }
-            },
-            busy,
-          ),
+        actions.append(
+          iconButton("discard", "Discard changes", () => {
+            if (window.confirm(`Discard changes in ${file.path}?`)) {
+              void handlers.action({ action: "discard", path: file.path, confirm: true });
+            }
+          }, busy),
+          iconButton("plus", "Stage file", () => void handlers.action({ action: "stage", path: file.path }), busy),
         );
       }
+      row.append(actions, el("span", `git-status-letter status-${letter}`, letter));
       container.append(row);
     }
   };
-  renderGroup("Conflicts", groups.conflicts, false);
-  renderGroup("Staged", groups.staged, true);
+  renderGroup("Merge Changes", groups.conflicts, false);
+  renderGroup("Staged Changes", groups.staged, true);
   renderGroup("Changes", groups.changes, false);
   renderGroup("Untracked", groups.untracked, false);
   if (!state.files.length) {
@@ -388,9 +470,9 @@ export function renderGitPanel(
       );
       if (diff.staged) {
         row.append(
-          button(
+          iconButton(
+            "minus",
             "Unstage hunk",
-            "Unstage this hunk",
             () =>
               void handlers.action({
                 action: "unstageHunk",
@@ -402,9 +484,9 @@ export function renderGitPanel(
         );
       } else {
         row.append(
-          button(
+          iconButton(
+            "plus",
             "Stage hunk",
-            "Stage this hunk",
             () =>
               void handlers.action({
                 action: "stageHunk",
@@ -413,9 +495,9 @@ export function renderGitPanel(
               }),
             busy,
           ),
-          button(
+          iconButton(
+            "discard",
             "Discard hunk",
-            "Discard this hunk",
             () => {
               if (window.confirm("Discard this hunk?")) {
                 void handlers.action({
@@ -433,11 +515,14 @@ export function renderGitPanel(
       container.append(row);
     });
     container.append(
-      button("Close diff", "Close git diff", () => handlers.closeDiff(), busy),
+      iconButton("close", "Close diff", () => handlers.closeDiff(), busy),
     );
   }
 
-  container.append(el("h3", "git-group-title", "Graph"));
+  const graphBox = el("div", "git-graph-section");
+  const graphHead = el("div", "git-group-head");
+  graphHead.append(el("h3", "git-group-title", "Graph"));
+  graphBox.append(graphHead);
   const graphRows = gitGraphRows(state.history);
   const laneColors = ["#2fbf8f", "#5c9ce6", "#e8b34b", "#e05d5d", "#b48ce8"];
   state.history.forEach((commit, index) => {
@@ -512,11 +597,11 @@ export function renderGitPanel(
     }
     text.append(subject, second);
     row.append(svg, text);
-    container.append(row);
+    graphBox.append(row);
   });
   if (commitText) {
     const pre = el("pre", "git-commit-diff", commitText);
-    container.append(pre);
+    graphBox.append(pre);
   }
 
   container.append(el("h3", "git-group-title", "Stash"));
@@ -584,4 +669,5 @@ export function renderGitPanel(
     );
     container.append(row);
   }
+  container.append(graphBox);
 }
