@@ -86,3 +86,14 @@ test("every shell form field has unique id, name and autocomplete", () => {
     assert.match(field, /\bautocomplete="[^"]+"/, field);
   }
 });
+
+test("Close Folder is disabled without an open workspace on every surface", () => {
+  assert.match(index, /id="file-menu-close"[^>]*disabled/);
+  assert.match(workbench, /file-menu-close[\s\S]{0,160}\.disabled = !state\.activeId/);
+  assert.match(workbench, /label: "Close Folder",[\s\S]{0,220}disabled: !active/);
+  assert.match(workbench, /aria-disabled", String\(command\.disabled === true\)/);
+  assert.match(workbench, /if \(command\.disabled\) return;/);
+  assert.match(workbench, /\{ id: "close-folder", label: "Close Folder", disabled: !activeProjectId \}/);
+  assert.match(css, /#palette-list li\.disabled/);
+  assert.match(css, /\.file-menu button:hover:not\(:disabled\)/);
+});

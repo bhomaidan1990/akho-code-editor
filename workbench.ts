@@ -1440,7 +1440,12 @@ function activate(tab: Tab, groupId = editorGroupsState.activeGroupId) {
   recordCurrentNavigation();
 }
 
-type GentleChoice = { id: string; label: string; primary?: boolean };
+type GentleChoice = {
+  id: string;
+  label: string;
+  primary?: boolean;
+  disabled?: boolean;
+};
 
 /** Small elegant in-app card. Never a native modal, never steals focus. */
 function askGentle(
@@ -1481,12 +1486,16 @@ function askGentle(
         choice.primary ? "button primary small" : "button secondary small",
         choice.label,
       );
+      button.disabled = choice.disabled === true;
+      button.setAttribute("aria-disabled", String(button.disabled));
       button.onclick = () => settle(choice.id);
       actions.append(button);
     }
     card.append(head, actions);
     document.body.append(card);
-    actions.querySelector<HTMLButtonElement>("button")?.focus();
+    actions
+      .querySelector<HTMLButtonElement>("button:not(:disabled)")
+      ?.focus();
     card.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -2181,15 +2190,17 @@ async function createExplorerFile(directory: string) {
 
 function openExplorerContextActions(path: string, isDirectory: boolean) {
   selectedExplorerDirectory = explorerDirectoryForEntry(path, isDirectory);
-  const choices = isDirectory
+  const choices: GentleChoice[] = isDirectory
     ? [
         { id: "create", label: "New File" },
+        { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
         { id: "cancel", label: "Cancel" },
       ]
     : [
         { id: "create", label: "New File in Folder" },
         { id: "rename", label: "Rename" },
         { id: "delete", label: "Delete", primary: true },
+        { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
         { id: "cancel", label: "Cancel" },
       ];
   void askGentle(
@@ -2203,6 +2214,8 @@ function openExplorerContextActions(path: string, isDirectory: boolean) {
       void renameExplorerFile(path);
     } else if (action === "delete" && !isDirectory) {
       void deleteExplorerFile(path);
+    } else if (action === "close-folder" && activeProjectId) {
+      runShortcut("close-folder");
     }
   });
 }
@@ -3236,6 +3249,9 @@ async function closeFolder(project: { id: string; name: string }) {
 
 function renderProjectTabs(state: ProjectState) {
   byId("home").classList.toggle("active", !state.activeId);
+  const closeButton = byId<HTMLButtonElement>("file-menu-close");
+  closeButton.disabled = !state.activeId;
+  closeButton.setAttribute("aria-disabled", String(!state.activeId));
   const active = state.projects.find(
     (project) => project.id === state.activeId,
   );
@@ -3247,6 +3263,14 @@ function renderProjectTabs(state: ProjectState) {
     if (pathEl) {
       pathEl.textContent = shown;
       pathEl.title = shown;
+    }
+  } else {
+    byId("workspace-name").textContent = "";
+    byId("workspace-name").title = "";
+    const pathEl = document.getElementById("workspace-path");
+    if (pathEl) {
+      pathEl.textContent = "";
+      pathEl.title = "";
     }
   }
 }
@@ -4253,6 +4277,7 @@ function wireSettings() {
 interface Command {
   label: string;
   hint?: string;
+  disabled?: boolean;
   run: () => unknown;
 }
 
@@ -5058,20 +5083,24 @@ async function commandsFor(): Promise<Command[]> {
     desktop.projects(),
     desktop.recent(),
   ]);
-  const inProject = !!state.activeId;
+  const active = state.projects.find((p) => p.id === state.activeId);
+  const inProject = !!active;
   return [
     {
       label: "Open Folder...",
       hint: "Ctrl O",
       run: () => showOpenFolder(),
     },
-    ...state.projects
-      .filter((p) => p.id === state.activeId)
-      .map((p) => ({
-        label: "Close Folder",
-        hint: p.displayPath ?? p.hostPath ?? p.path,
-        run: () => closeFolder(p),
-      })),
+    {
+      label: "Close Folder",
+      hint: active
+        ? (active.displayPath ?? active.hostPath ?? active.path)
+        : "No folder open",
+      disabled: !active,
+      run: () => {
+        if (active) void closeFolder(active);
+      },
+    },
     ...(inProject
       ? [
           {
@@ -5271,7 +5300,7 @@ async function commandsFor(): Promise<Command[]> {
 
 function renderPalette() {
   const query = byId<HTMLInputElement>("palette-input").value;
-  const commands =
+  const commands: Command[] =
     paletteMode === "files"
       ? filterWorkspaceFiles(quickOpenFiles, query)
           .slice(0, 60)
@@ -5303,14 +5332,27 @@ function renderPalette() {
         );
   paletteIndex = Math.min(paletteIndex, Math.max(0, matches.length - 1));
   const items = matches.map((command, index) => {
-    const item = element("li", index === paletteIndex ? "selected" : "");
+    const item = element(
+      "li",
+      [
+        index === paletteIndex && !command.disabled ? "selected" : "",
+        command.disabled ? "disabled" : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
     item.setAttribute("role", "option");
+    item.setAttribute("aria-disabled", String(command.disabled === true));
+    item.setAttribute(
+      "aria-selected",
+      String(index === paletteIndex && !command.disabled),
+    );
     item.append(
       element("span", "", command.label),
       element("span", "hint", command.hint ?? ""),
     );
     item.onmousemove = () => {
-      if (paletteIndex !== index) {
+      if (!command.disabled && paletteIndex !== index) {
         paletteIndex = index;
         renderPalette();
       }
@@ -5329,6 +5371,7 @@ function renderPalette() {
 }
 
 function runCommand(command: Command) {
+  if (command.disabled) return;
   closeOverlays();
   void command.run();
 }
@@ -5446,8 +5489,12 @@ function wirePalette() {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      paletteIndex =
-        (paletteIndex + step + matches.length) % Math.max(1, matches.length);
+      let next = paletteIndex;
+      for (let i = 0; i < matches.length; i++) {
+        next = (next + step + matches.length) % matches.length;
+        if (!matches[next].disabled) break;
+      }
+      paletteIndex = next;
       renderPalette();
     } else if (event.key === "Enter" && matches[paletteIndex]) {
       runCommand(matches[paletteIndex]);
