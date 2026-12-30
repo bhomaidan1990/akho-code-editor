@@ -4264,16 +4264,16 @@ async function openSettings(
     button.focus();
   }
   renderSettingsState();
+  wireOllamaParallel();
+  if (!ollamaParallelDirty && !ollamaParallelSaveGate.saving) {
+    void loadOllamaParallel();
+  }
+  void renderOllamaRow();
   const info = await renderProviders();
   byId<HTMLInputElement>("ollama-url").value = info.ollamaUrl;
   byId("ollama-result").replaceChildren();
   byId("settings-config-path").textContent = info.configPath;
   renderSavedLine();
-  await renderOllamaRow();
-  wireOllamaParallel();
-  if (!ollamaParallelDirty && !ollamaParallelSaveGate.saving) {
-    void loadOllamaParallel();
-  }
 }
 
 function renderSavedLine() {

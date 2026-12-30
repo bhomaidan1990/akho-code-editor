@@ -88,6 +88,9 @@ test("initialization is explicit and load retries on settings open", () => {
   const reset = workbench.slice(workbench.indexOf("function resetProviderForm()"), workbench.indexOf("function startEditProvider"));
   assert.doesNotMatch(reset, /wireOllamaParallel/);
   assert.match(workbench, /wireOllamaParallel\(\);\s*if \(!ollamaParallelDirty && !ollamaParallelSaveGate\.saving\)/);
+  const open = workbench.slice(workbench.indexOf("async function openSettings"), workbench.indexOf("function renderSavedLine"));
+  assert.ok(open.indexOf("loadOllamaParallel") < open.indexOf("renderProviders"));
+  assert.ok(open.indexOf("renderOllamaRow") < open.indexOf("renderProviders"));
   assert.match(index, /id="ollama-parallel-save"/);
   assert.match(index, /id="ollama-parallel-status"[^>]*aria-live="polite"/);
 });
