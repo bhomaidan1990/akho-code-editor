@@ -228,6 +228,15 @@ test("settings maps backend custom provider models", async () => {
   assert.ok(info.ollamaUrl.startsWith("http"));
 });
 
+test("empty stored ollama URL falls back instead of Invalid URL", async () => {
+  local.setItem("akho.ollamaUrl", "");
+  const host = createHostApi();
+  const info = await host.settings();
+  assert.equal(info.ollamaUrl, "http://127.0.0.1:11434");
+  await assert.rejects(host.setOllama(""), /valid http/);
+  local.removeItem("akho.ollamaUrl");
+});
+
 test("ollamaStatus probes backend testCustomProvider at /v1", async () => {
   responder = (msg) => {
     if (msg.messageType === "config/testCustomProvider") {

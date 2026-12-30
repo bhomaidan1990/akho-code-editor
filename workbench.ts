@@ -2295,7 +2295,7 @@ const modelPlaceholders: Record<string, string> = {
 };
 
 const tree = byId("tree");
-const overlays = ["settings", "palette"].map((id) => byId(id));
+const overlays = ["settings", "palette", "folder-browser"].map((id) => byId(id));
 
 let modelState: ModelState | undefined;
 
@@ -2423,7 +2423,9 @@ async function renderOllamaRow() {
     element(
       "span",
       "provider-name",
-      kind === "local" ? "Ollama" : `Ollama on ${new URL(status.url).host}`,
+      kind === "local" || !URL.canParse(status.url)
+        ? "Ollama"
+        : `Ollama on ${new URL(status.url).host}`,
     ),
     element(
       "span",
@@ -2881,12 +2883,59 @@ function setOverlay(
 function closeOverlays() {
   resetWorkspaceSearch();
   setOverlay(undefined);
+  byId("file-menu").hidden = true;
+  byId("menu-file").setAttribute("aria-expanded", "false");
+}
+
+let folderBrowserPath = "";
+let folderBrowserParent: string | null = null;
+
+async function showOpenFolder(path = "") {
+  byId("file-menu").hidden = true;
+  setOverlay(byId("folder-browser"));
+  const note = byId("folder-browser-note");
+  const list = byId("folder-browser-list");
+  try {
+    const listing = await desktop.browseFolders(path);
+    folderBrowserPath = listing.path;
+    folderBrowserParent = listing.parent;
+    byId("folder-browser-path").textContent =
+      listing.path || "mounted workspaces root";
+    note.textContent =
+      "Folders under the mounted workspaces root. Click a folder to browse, double-click or Open this folder to open it. Folders outside the mount need WORKSPACES_ROOT in compose .env set to their parent, then a stack restart.";
+    list.replaceChildren(
+      ...listing.entries.map((entry) => {
+        const item = element("li", "", entry.name);
+        item.title = entry.path;
+        item.onclick = () => void showOpenFolder(entry.path);
+        item.ondblclick = () => void openFolderEntry(entry.path);
+        return item;
+      }),
+    );
+    if (!listing.entries.length) {
+      list.replaceChildren(element("li", "muted", "No subfolders here."));
+    }
+  } catch (error) {
+    note.textContent = String((error as Error)?.message ?? error);
+    list.replaceChildren();
+  }
+}
+
+async function openFolderEntry(path: string) {
+  try {
+    await desktop.openFolderPath(path);
+    closeOverlays();
+  } catch (error) {
+    byId("folder-browser-note").textContent = String(
+      (error as Error)?.message ?? error,
+    );
+  }
 }
 
 async function refreshOllama() {
   const status = await desktop.ollamaStatus();
   const online = status.models !== null;
-  const host = new URL(status.url).host;
+  const host = URL.canParse(status.url) ? new URL(status.url).host : status.url;
   const box = byId("welcome-models");
   if (!online) {
     box.replaceChildren(
@@ -4301,7 +4350,7 @@ async function commandsFor(): Promise<Command[]> {
     {
       label: "Open Folder...",
       hint: "Ctrl O",
-      run: () => desktop.openFolder(),
+      run: () => showOpenFolder(),
     },
     ...state.projects
       .filter((p) => p.id === state.activeId)
@@ -4729,10 +4778,7 @@ function focusNextPane() {
 function runShortcut(command: string) {
   const inProject = !!activeProjectId;
   const actions: Record<string, () => unknown> = {
-    "open-folder": () => {
-      closeOverlays();
-      return desktop.openFolder();
-    },
+    "open-folder": () => showOpenFolder(),
     "close-folder": async () => {
       closeOverlays();
       const state = await desktop.projects();
@@ -4802,8 +4848,24 @@ async function init() {
     if (openPanel === "problems") renderProblems();
   });
   byId("home").onclick = () => void desktop.activate(null);
-  byId("welcome-open").onclick = () => void desktop.openFolder();
+  byId("welcome-open").onclick = () => void showOpenFolder();
   byId("welcome-settings").onclick = () => void openSettings();
+  byId("menu-file").onclick = () => {
+    const menu = byId("file-menu");
+    menu.hidden = !menu.hidden;
+    byId("menu-file").setAttribute("aria-expanded", String(!menu.hidden));
+  };
+  byId("file-menu-open").onclick = () => void showOpenFolder();
+  byId("file-menu-close").onclick = () => runShortcut("close-folder");
+  byId("file-menu-settings").onclick = () => {
+    closeOverlays();
+    void openSettings();
+  };
+  byId("folder-browser-up").onclick = () => {
+    if (folderBrowserParent !== null) void showOpenFolder(folderBrowserParent);
+  };
+  byId("folder-browser-open").onclick = () =>
+    void openFolderEntry(folderBrowserPath);
   for (const overlay of overlays) {
     overlay.onclick = (event) => {
       if (event.target === overlay) {
@@ -5002,6 +5064,12 @@ async function init() {
       button.onclick = () => {
         for (const other of menubar.querySelectorAll("button")) {
           other.setAttribute("aria-expanded", String(other === button));
+        }
+        if (button.id === "menu-file") {
+          const menu = byId("file-menu");
+          menu.hidden = !menu.hidden;
+          button.setAttribute("aria-expanded", String(!menu.hidden));
+          return;
         }
         const rect = button.getBoundingClientRect();
         desktop.popupMenu(button.textContent ?? "", rect.left, rect.bottom);

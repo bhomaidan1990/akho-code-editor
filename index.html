@@ -16,7 +16,7 @@
           <img src="./icon.svg" alt="" />
         </button>
         <nav id="menubar" aria-label="Menu">
-          <button type="button">File</button>
+          <button type="button" id="menu-file" aria-haspopup="menu" aria-expanded="false">File</button>
           <button type="button">Edit</button>
           <button type="button">View</button>
           <button type="button">Browser</button>
@@ -346,7 +346,7 @@
           </div>
           <div id="mcp-notices" aria-live="polite"></div>
         </main>
-        <aside id="chat-slot" aria-label="Agent workspace"><iframe id="chat-frame" title="Akho chat" src="/chat/" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerpolicy="no-referrer"></iframe></aside>
+        <aside id="chat-slot" aria-label="Agent workspace"><iframe id="chat-frame" title="Akho chat" src="/chat/" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="focus-without-user-activation" referrerpolicy="no-referrer"></iframe></aside>
       </div>
       <section id="bottom-panel" aria-label="Panel">
         <div class="panel-head">
@@ -1025,6 +1025,28 @@
           placeholder="Type a command or folder name"
         />
         <ul id="palette-list" role="listbox"></ul>
+      </div>
+    </div>
+
+    <div id="file-menu" class="file-menu" role="menu" hidden>
+      <button type="button" id="file-menu-open" role="menuitem">Open Folder... <kbd>Ctrl O</kbd></button>
+      <button type="button" id="file-menu-close" role="menuitem">Close Folder</button>
+      <button type="button" id="file-menu-settings" role="menuitem">Settings</button>
+    </div>
+
+    <div id="folder-browser" class="overlay top" hidden>
+      <div class="palette folder-browser" role="dialog" aria-label="Open folder">
+        <div class="folder-browser-head">
+          <strong>Open Folder</strong>
+          <span id="folder-browser-path" class="hint"></span>
+        </div>
+        <p id="folder-browser-note" class="folder-browser-note"></p>
+        <ul id="folder-browser-list" role="listbox"></ul>
+        <div class="folder-browser-actions">
+          <button type="button" id="folder-browser-up" class="button secondary">Up</button>
+          <button type="button" id="folder-browser-open" class="button primary">Open this folder</button>
+          <button type="button" class="button secondary close-overlay">Cancel</button>
+        </div>
       </div>
     </div>
 
