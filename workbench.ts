@@ -2434,7 +2434,7 @@ async function renderOllamaRow() {
       "muted server-subline",
       online
         ? `${status.url} · ${status.models!.length} model${status.models!.length === 1 ? "" : "s"}`
-        : status.url,
+        : `${status.url} · ${(status as any).error ?? "nothing answers"}`,
     ),
   );
   const state = element("span", `server-status ${online ? "" : "off"}`);

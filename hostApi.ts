@@ -542,7 +542,14 @@ export function createHostApi(): HostApi {
 
   function storedOllamaUrl(): string {
     const stored = localStorage.getItem("akho.ollamaUrl")?.trim() ?? "";
-    return URL.canParse(stored) ? stored : "http://127.0.0.1:11434";
+    if (
+      !URL.canParse(stored) ||
+      /^https?:\/\/(127\.0\.0\.1|localhost):11434\/?$/.test(stored)
+    ) {
+      localStorage.removeItem("akho.ollamaUrl");
+      return "http://host.docker.internal:11434";
+    }
+    return stored;
   }
 
   async function api(path: string, init: RequestInit = {}): Promise<any> {
@@ -958,9 +965,17 @@ export function createHostApi(): HostApi {
           return {
             url: body.url ?? storedOllamaUrl(),
             models: body.ok ? (body.models ?? []) : null,
-          };
-        } catch {
-          return { url: storedOllamaUrl(), models: null };
+            error: body.ok
+              ? undefined
+              : (body.error ??
+                `backend Ollama health ${body.status ?? "failed"}`),
+          } as any;
+        } catch (error) {
+          return {
+            url: storedOllamaUrl(),
+            models: null,
+            error: String((error as Error)?.message ?? error),
+          } as any;
         }
       }
       const target = url.trim();
