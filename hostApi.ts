@@ -1040,7 +1040,7 @@ export function createHostApi(): HostApi {
           if (
             existing.some(
               (entry) =>
-                entry.name === title &&
+                entry.name === model &&
                 entry.model === model &&
                 entry.apiBase === apiBase,
             )
@@ -1048,9 +1048,11 @@ export function createHostApi(): HostApi {
             continue;
           }
           const added = await requestEnvelope("config/addCustomProviderModel", {
-            name: title,
+            name: model,
             apiBase,
             model,
+            origin: "ssh",
+            originName: title,
           });
           if (added?.error || added?.added === false) {
             throw new Error(
