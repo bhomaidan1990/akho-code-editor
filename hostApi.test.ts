@@ -6,6 +6,7 @@ const fetchCalls: any[] = [];
 const replaced: string[] = [];
 const prompts: string[] = [];
 let unauthorized = false;
+let currentWorkspace: any = { id: "ws1", path: "/workspace", name: "workspace" };
 let responder: (msg: any) => unknown = () => undefined;
 
 class FakeWebSocket {
@@ -193,8 +194,25 @@ Object.assign(globalThis, {
       });
     }
     if (path.includes("/file?path=")) return reply(200, { ok: true });
+    if (path.endsWith("/api/workspaces") && init.method === "POST") {
+      const body = JSON.parse(init.body);
+      const name = String(body.path).split("/").filter(Boolean).pop();
+      const workspace = {
+        id: "ws2",
+        path: body.path,
+        hostPath: body.path,
+        displayPath: body.path,
+        name,
+      };
+      currentWorkspace = workspace;
+      return reply(201, { workspace, workspaces: [workspace] });
+    }
+    if (path.endsWith("/api/workspaces") && init.method === "DELETE") {
+      currentWorkspace = null;
+      return reply(200, { ok: true, workspaces: [] });
+    }
     return reply(200, {
-      workspaces: [{ id: "ws1", path: "/workspace", name: "workspace" }],
+      workspaces: currentWorkspace ? [currentWorkspace] : [],
     });
   },
 });
@@ -434,6 +452,7 @@ test("closing the last folder stays closed on reload of the workspace list", asy
   assert.equal(closed.activeId, null);
   assert.deepEqual(closed.projects, []);
   assert.equal(local.map.has("akho.activeWorkspace"), false);
+  currentWorkspace = { id: "ws1", path: "/workspace", name: "workspace" };
   await host.activate("ws1");
   assert.equal((await host.projects()).activeId, "ws1");
   await host.activate(null);
@@ -441,4 +460,42 @@ test("closing the last folder stays closed on reload of the workspace list", asy
   local.setItem("akho.activeWorkspace", "ws1");
   local.removeItem("akho.noActiveWorkspace");
   local.removeItem("akho.closedWorkspaces");
+});
+
+test("opening a folder replaces the single open folder and keeps recent history", async () => {
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
+  local.removeItem("akho.recentFolders");
+  currentWorkspace = { id: "ws1", path: "/workspace", name: "workspace" };
+  const host = createHostApi();
+  assert.deepEqual(
+    (await host.projects()).projects.map((entry) => entry.id),
+    ["ws1"],
+  );
+  const opened = await host.openFolderPath("/home/belal/Documents");
+  assert.equal(opened.id, "ws2");
+  const state = await host.projects();
+  assert.equal(state.activeId, "ws2");
+  assert.deepEqual(
+    state.projects.map((entry) => entry.displayPath),
+    ["/home/belal/Documents"],
+  );
+  assert.equal((await host.recent())[0].path, "/home/belal/Documents");
+  fetchCalls.length = 0;
+  await host.closeProject("ws2");
+  assert.ok(
+    fetchCalls.some(
+      (call) => call.path.endsWith("/api/workspaces") && call.method === "DELETE",
+    ),
+  );
+  assert.deepEqual(await host.projects(), { activeId: null, projects: [] });
+  assert.equal((await host.recent())[0].path, "/home/belal/Documents");
+  await host.forgetRecent("/home/belal/Documents");
+  assert.ok(
+    !(await host.recent()).some(
+      (entry) => entry.path === "/home/belal/Documents",
+    ),
+  );
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
 });

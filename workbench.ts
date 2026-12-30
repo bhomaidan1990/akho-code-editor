@@ -2966,8 +2966,24 @@ let folderBrowserParent: string | null = null;
 let folderBrowserEntries: { name: string; path: string; isDir: boolean }[] = [];
 let folderBrowserSelected = "";
 let folderBrowserPreviousHeading: string | null = null;
+let folderSwitching = false;
 let folderBrowserView: "list" | "grid" =
   localStorage.getItem("akho.folderBrowserView") === "grid" ? "grid" : "list";
+
+function folderBrowserOpenTarget(): string {
+  const typed = byId<HTMLInputElement>("folder-browser-input").value.trim();
+  return typed || folderBrowserSelected || folderBrowserPath;
+}
+
+function updateFolderBrowserOpenButton() {
+  const target = folderBrowserOpenTarget();
+  const button = byId("folder-browser-open");
+  button.textContent =
+    target && target !== folderBrowserPath
+      ? "Open selected folder"
+      : "Open this folder";
+  button.title = target ? `Open ${target}` : "Open this folder";
+}
 
 function renderFolderBreadcrumb(path: string) {
   const nav = byId("folder-browser-breadcrumb");
@@ -3049,6 +3065,9 @@ function renderFolderEntries() {
       );
       const select = () => {
         folderBrowserSelected = entry.isDir ? entry.path : "";
+        byId<HTMLInputElement>("folder-browser-input").value =
+          folderBrowserSelected || folderBrowserPath;
+        updateFolderBrowserOpenButton();
         for (const child of list.children) {
           const el = child as HTMLElement;
           const selected = el.title === folderBrowserSelected;
@@ -3063,7 +3082,7 @@ function renderFolderEntries() {
       item.onkeydown = (event) => {
         if (event.key === "Enter" && entry.isDir) {
           event.preventDefault();
-          void showOpenFolder(entry.path);
+          void openFolderEntry(entry.path);
         } else if (event.key === " ") {
           event.preventDefault();
           select();
@@ -3108,14 +3127,52 @@ async function showOpenFolder(path?: string) {
     const depth = listing.path.split("/").filter(Boolean).length;
     note.textContent =
       (depth <= 1 ? "System folder. " : "") +
-      "The agent can write in the opened folder wherever your OS user can. Only open folders you trust. Single click selects, double-click browses into a folder, Open this folder opens the selected or current folder.";
+      "The agent can write in the opened folder wherever your OS user can. Only open folders you trust. Single click selects, double-click or Go browses, Enter or Open opens the typed, selected, or current folder.";
     note.title = listing.warning ?? "";
     renderFolderBreadcrumb(listing.path);
     renderFolderEntries();
+    updateFolderBrowserOpenButton();
   } catch (error) {
     note.textContent = String((error as Error)?.message ?? error);
     list.replaceChildren();
   }
+}
+
+async function confirmReplaceFolder(path: string): Promise<boolean> {
+  const current = document
+    .getElementById("workspace-path")
+    ?.textContent?.trim();
+  if (!activeProjectId || current === path) return true;
+  const dirty = tabs.filter(
+    (tab) => tab.model.getAlternativeVersionId() !== tab.savedVersion,
+  );
+  const running = planPanelState?.running === true;
+  if (!dirty.length && !running) return true;
+  const choices: GentleChoice[] = [];
+  if (dirty.length) {
+    choices.push({ id: "save", label: "Save all and open", primary: true });
+    choices.push({ id: "discard", label: "Discard unsaved and open" });
+  } else {
+    choices.push({ id: "stop", label: "Stop run and open", primary: true });
+  }
+  choices.push({ id: "cancel", label: "Cancel" });
+  const details = [
+    dirty.length
+      ? `Unsaved files: ${dirty.map((tab) => tab.path).join(", ")}.`
+      : "",
+    running ? "A run is active and will stop." : "",
+    "Opening the new folder replaces the current folder. Chat history is preserved.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const choice = await askGentle("Replace current folder?", details, choices);
+  if (choice === "save") {
+    for (const tab of dirty) await saveTab(tab, desktop, confirm);
+    return dirty.every(
+      (tab) => tab.model.getAlternativeVersionId() === tab.savedVersion,
+    );
+  }
+  return choice === "discard" || choice === "stop";
 }
 
 async function openFolderEntry(path: string) {
@@ -3129,12 +3186,31 @@ async function openFolderEntry(path: string) {
     return;
   }
   try {
-    await desktop.openFolderPath(path);
+    if (!(await confirmReplaceFolder(path))) return;
+    folderSwitching = true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const entry = await desktop.openFolderPath(path);
+    const shown = entry.displayPath ?? entry.hostPath ?? entry.path;
+    const deadline = Date.now() + 5000;
+    while (
+      document.getElementById("workspace-path")?.textContent?.trim() !==
+        shown &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (
+      document.getElementById("workspace-path")?.textContent?.trim() !== shown
+    ) {
+      throw new Error(`Folder opened but Explorer did not switch to ${shown}`);
+    }
     closeOverlays();
   } catch (error) {
-    byId("folder-browser-note").textContent = String(
-      (error as Error)?.message ?? error,
-    );
+    const message = String((error as Error)?.message ?? error);
+    byId("folder-browser-note").textContent = message;
+    noticeGentle(message);
+  } finally {
+    folderSwitching = false;
   }
 }
 
@@ -3195,7 +3271,7 @@ async function renderRecent() {
       );
       open.append(icon, text);
       open.disabled = !entry.exists;
-      open.onclick = () => void desktop.openRecent(entry.path);
+      open.onclick = () => void openFolderEntry(entry.path);
       const forget = element("button", "icon-button small forget");
       forget.title = "Remove from list";
       forget.setAttribute("aria-label", `Remove ${entry.name} from list`);
@@ -3234,17 +3310,43 @@ async function closeFolder(project: { id: string; name: string }) {
   } else if (dirty) {
     const choice = await askGentle(
       "Unsaved files",
-      `${project.name} has unsaved files. Close it anyway? Chat history is preserved.`,
+      `${project.name} has unsaved files. Save them before closing? Chat history is preserved.`,
       [
+        { id: "save", label: "Save all and close", primary: true },
+        { id: "close", label: "Discard and close" },
         { id: "keep", label: "Keep open" },
-        { id: "close", label: "Close anyway", primary: true },
       ],
     );
-    if (choice !== "close") {
+    if (choice === "save") {
+      for (const tab of tabs.filter(
+        (entry) =>
+          entry.model.getAlternativeVersionId() !== entry.savedVersion,
+      )) {
+        await saveTab(tab, desktop, confirm);
+      }
+      if (
+        tabs.some(
+          (entry) =>
+            entry.model.getAlternativeVersionId() !== entry.savedVersion,
+        )
+      ) {
+        return;
+      }
+    } else if (choice !== "close") {
       return;
     }
   }
-  void desktop.closeProject(project.id);
+  folderSwitching = true;
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await desktop.closeProject(project.id);
+  } catch (error) {
+    noticeGentle(
+      error instanceof Error ? error.message : "Could not close folder.",
+    );
+  } finally {
+    folderSwitching = false;
+  }
 }
 
 function renderProjectTabs(state: ProjectState) {
@@ -3274,6 +3376,24 @@ function renderProjectTabs(state: ProjectState) {
     }
   }
 }
+function pruneProjectTabs(state: ProjectState) {
+  const live = new Set(state.projects.map((p) => p.id));
+  for (const [id, saved] of projectTabs) {
+    if (live.has(id)) continue;
+    saved.tabs.forEach((tab) => tab.model.dispose());
+    editorGroupViewStates.deleteProject(id);
+    const prefix = id + "::";
+    for (const key of [...reviewModels.keys()]) {
+      if (key.startsWith(prefix)) disposeReviewModelKey(key);
+    }
+    for (const [key] of reviewTabsByScope) {
+      if (key.startsWith(prefix)) reviewTabsByScope.delete(key);
+    }
+    projectTabs.delete(id);
+    navigationHistories.delete(id);
+  }
+}
+
 async function switchProject(state: ProjectState) {
   if (state.activeId !== activeProjectId) {
     if (navigationTimer) clearTimeout(navigationTimer);
@@ -3296,29 +3416,23 @@ async function switchProject(state: ProjectState) {
       view.currentPath = undefined;
     }
   }
-  const live = new Set(state.projects.map((p) => p.id));
-  for (const [id, saved] of projectTabs) {
-    if (!live.has(id)) {
-      saved.tabs.forEach((tab) => tab.model.dispose());
-      editorGroupViewStates.deleteProject(id);
-      const prefix = id + "::";
-      for (const key of [...reviewModels.keys()]) {
-        if (key.startsWith(prefix)) disposeReviewModelKey(key);
-      }
-      for (const [key] of reviewTabsByScope) {
-        if (key.startsWith(prefix)) reviewTabsByScope.delete(key);
-      }
-      projectTabs.delete(id);
-      navigationHistories.delete(id);
-    }
-  }
   if (state.activeId === activeProjectId) {
+    pruneProjectTabs(state);
     syncReviews(state.reviewState);
     syncPlanPanel(state.planState);
     return;
   }
   activeProjectId = state.activeId;
   openDirs.clear();
+  resetWorkspaceSearch();
+  gitState = undefined;
+  gitDiff = undefined;
+  gitCommitText = undefined;
+  gitBusy = false;
+  gitMessage = "";
+  runtimeProblems = [];
+  selectedProblemDetail = "";
+  resetTerminals();
   settingsChannel?.close();
   settingsChannel = activeProjectId
     ? connectSettings(activeProjectId)
@@ -3342,6 +3456,9 @@ async function switchProject(state: ProjectState) {
     getEditorGroup(editorGroupsState, editorGroupsState.activeGroupId)
       ?.activePath,
   );
+  closeGitDiff();
+  updateProblemsBadge();
+  pruneProjectTabs(state);
   app.classList.toggle("home", !activeProjectId);
   syncEditorGroupLayout();
   syncAllGroupViews();
@@ -3364,7 +3481,10 @@ async function switchProject(state: ProjectState) {
   branch.hidden = !info.branch;
   branch.textContent = info.branch;
   await renderDir(".", tree, 0);
+  if (state.activeId !== activeProjectId) return;
   watchOpenDirs();
+  void refreshGit();
+  if (openPanel === "terminal") focusTerminal();
   syncChatBounds();
 }
 
@@ -4339,17 +4459,22 @@ function renderGit() {
 
 async function refreshGit() {
   if (!activeProjectId || gitBusy) return;
+  const projectId = activeProjectId;
   gitBusy = true;
   renderGit();
   try {
     const result = await desktop.git({ action: "state" });
+    if (projectId !== activeProjectId) return;
     gitState = result.state;
     gitMessage = result.ok ? "" : (result.message ?? "");
   } catch (error) {
+    if (projectId !== activeProjectId) return;
     gitMessage = error instanceof Error ? error.message : String(error);
   } finally {
-    gitBusy = false;
-    renderGit();
+    if (projectId === activeProjectId) {
+      gitBusy = false;
+      renderGit();
+    }
   }
 }
 
@@ -4974,6 +5099,14 @@ async function newTerminal() {
   return session;
 }
 
+function resetTerminals() {
+  terminals.length = 0;
+  activeTerminal = undefined;
+  terminalSplit = false;
+  renderTerminalTabs();
+  layoutTerminals();
+}
+
 function focusTerminal() {
   if (!terminals.length) {
     void newTerminal().catch((error) => {
@@ -5004,7 +5137,7 @@ function wireShellPanel() {
     activeTerminal?.pane.focus();
   };
   setInterval(() => {
-    if (openPanel === "terminal")
+    if (openPanel === "terminal" && !folderSwitching)
       for (const session of terminals) void pollTerminal(session);
   }, 150);
   wirePanelResize();
@@ -5283,17 +5416,18 @@ async function commandsFor(): Promise<Command[]> {
     { label: "Model Servers", hint: "Ctrl ,", run: openSettings },
     { label: "Show Logs", run: showLogs },
     { label: "Home", run: () => desktop.activate(null) },
-    ...state.projects.map((p) => ({
-      label: `Switch to ${p.name}`,
-      hint: p.displayPath ?? p.hostPath ?? p.path,
-      run: () => desktop.activate(p.id),
-    })),
     ...recent
-      .filter((r) => r.exists && !state.projects.some((p) => p.path === r.path))
+      .filter(
+        (r) =>
+          r.exists &&
+          !state.projects.some(
+            (p) => (p.displayPath ?? p.hostPath ?? p.path) === r.path,
+          ),
+      )
       .map((r) => ({
         label: `Open ${r.name}`,
         hint: r.path,
-        run: () => desktop.openRecent(r.path),
+        run: () => openFolderEntry(r.path),
       })),
   ];
 }
@@ -5628,7 +5762,9 @@ installProblemCapture();
     if (folderBrowserParent !== null) void showOpenFolder(folderBrowserParent);
   };
   byId("folder-browser-open").onclick = () =>
-    void openFolderEntry(folderBrowserSelected || folderBrowserPath);
+    void openFolderEntry(folderBrowserOpenTarget());
+  byId<HTMLInputElement>("folder-browser-input").oninput =
+    updateFolderBrowserOpenButton;
   byId("folder-browser-cancel").onclick = cancelOpenFolder;
   byId<HTMLInputElement>("folder-browser-filter").oninput = renderFolderEntries;
   for (const view of ["list", "grid"] as const) {
@@ -5643,7 +5779,10 @@ installProblemCapture();
       byId<HTMLInputElement>("folder-browser-input").value.trim(),
     );
   byId<HTMLInputElement>("folder-browser-input").onkeydown = (event) => {
-    if (event.key === "Enter") byId("folder-browser-go").click();
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void openFolderEntry(folderBrowserOpenTarget());
+    }
   };
   for (const overlay of overlays) {
     overlay.onclick = (event) => {

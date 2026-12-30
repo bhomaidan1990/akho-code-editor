@@ -70,7 +70,42 @@ test("workspace tab is not in top bar, workspace is in explorer", () => {
 test("open folder double-click browses into host folders", () => {
   assert.match(workbench, /item\.ondblclick = \(\) => \{\s*if \(entry\.isDir\) void showOpenFolder\(entry\.path\);/);
   assert.doesNotMatch(workbench, /ondblclick[\s\S]{0,120}openFolderEntry/);
-  assert.match(workbench, /double-click browses into a folder/);
+  assert.match(workbench, /double-click or Go browses/);
+});
+
+test("open folder honors typed and selected host paths", () => {
+  assert.match(workbench, /function folderBrowserOpenTarget/);
+  assert.match(
+    workbench,
+    /return typed \|\| folderBrowserSelected \|\| folderBrowserPath;/,
+  );
+  assert.match(
+    workbench,
+    /folder-browser-input"\)\.value =\s*folderBrowserSelected \|\| folderBrowserPath;/,
+  );
+  assert.match(workbench, /Open selected folder/);
+  assert.match(
+    workbench,
+    /folder-browser-open"\)\.onclick = \(\) =>\s*void openFolderEntry\(folderBrowserOpenTarget\(\)\);/,
+  );
+  assert.match(
+    workbench,
+    /event\.key === "Enter" && entry\.isDir[\s\S]{0,120}openFolderEntry\(entry\.path\)/,
+  );
+});
+
+test("single folder replacement resets explorer git terminal and chat", () => {
+  assert.doesNotMatch(workbench, /Switch to \$\{p\.name\}/);
+  assert.match(workbench, /async function confirmReplaceFolder/);
+  assert.match(workbench, /Save all and open/);
+  assert.match(workbench, /Discard unsaved and open/);
+  assert.match(workbench, /resetTerminals\(\);/);
+  assert.match(workbench, /gitState = undefined;/);
+  assert.match(workbench, /void refreshGit\(\);/);
+  assert.match(workbench, /open\.onclick = \(\) => void openFolderEntry\(entry\.path\);/);
+  assert.match(hostApi, /projects: active \? \[active\] : \[\]/);
+  assert.match(hostApi, /reloadChatFrame\(id\)/);
+  assert.match(hostApi, /method: "DELETE"/);
 });
 
 test("every shell form field has unique id, name and autocomplete", () => {
