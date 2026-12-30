@@ -254,6 +254,8 @@ export interface GitState {
     subject: string;
     author: string;
     date: string;
+    parents: string[];
+    refs: string[];
   }[];
   stashes: { index: number; message: string }[];
   error?: string;
@@ -699,7 +701,73 @@ export function createHostApi(): HostApi {
       }
     }
     connectSocket();
+    installSshBridge();
     return state();
+  }
+
+  function installSshBridge() {
+    const frame = document.getElementById(
+      "chat-frame",
+    ) as HTMLIFrameElement | null;
+    if (!frame) return;
+    const install = () => {
+      try {
+        (frame.contentWindow as any).desktopSshMachines = {
+          async list() {
+            const hosts = await host.sshHosts();
+            return hosts
+              .filter((entry: any) => entry.source === "saved")
+              .map((entry: any) => ({
+                id: entry.host,
+                label: entry.host,
+                state: entry.connected ? "connected" : "disconnected",
+                detail: entry.connected
+                  ? `Connected · ${entry.models.length} models`
+                  : "Disconnected · 0 models",
+              }));
+          },
+          async setConnected(id: string, connected: boolean) {
+            const hosts = await host.sshHosts();
+            const machine = hosts.find((entry: any) => entry.host === id);
+            if (!machine) throw new Error(`unknown SSH device ${id}`);
+            if (connected) {
+              const result = await host.saveProvider({
+                title: machine.host,
+                ssh: {
+                  mode: "managed",
+                  host: machine.host,
+                  user: machine.user,
+                  sshPort: machine.sshPort,
+                  remotePort: machine.remotePort ?? 11434,
+                  autoConnect: false,
+                },
+              });
+              if (result.warning?.includes("approval needed")) {
+                throw new Error(result.warning);
+              }
+            } else {
+              await host.connectSsh(machine.host, true, {
+                user: machine.user,
+                sshPort: machine.sshPort,
+                remotePort: machine.remotePort,
+              });
+              const info = await host.settings();
+              for (const provider of info.providers) {
+                if (
+                  provider.origin === "ssh" &&
+                  provider.originName === machine.host
+                ) {
+                  await host.removeProvider(provider.id);
+                }
+              }
+            }
+            return this.list();
+          },
+        };
+      } catch {}
+    };
+    frame.addEventListener("load", install);
+    install();
   }
 
   function activeWorkspace(): ProjectInfo {

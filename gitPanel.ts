@@ -38,6 +38,43 @@ export function gitBadgeCount(state?: GitState): number {
   return state?.isRepo ? state.files.length : 0;
 }
 
+export interface GitGraphRow {
+  hash: string;
+  lane: number;
+  lanes: number;
+  parentLanes: number[];
+}
+
+export function gitGraphRows(
+  history: GitState["history"],
+): GitGraphRow[] {
+  const lanes: (string | undefined)[] = [];
+  return history.map((commit) => {
+    let lane = lanes.indexOf(commit.hash);
+    if (lane < 0) {
+      lane = lanes.indexOf(undefined);
+      if (lane < 0) lane = lanes.push(undefined) - 1;
+    }
+    lanes[lane] = commit.parents[0];
+    const parentLanes = commit.parents.map((parent, index) => {
+      if (index === 0) return lane;
+      let parentLane = lanes.indexOf(parent);
+      if (parentLane < 0) {
+        parentLane = lanes.indexOf(undefined);
+        if (parentLane < 0) parentLane = lanes.push(parent) - 1;
+        else lanes[parentLane] = parent;
+      }
+      return parentLane;
+    });
+    return {
+      hash: commit.hash,
+      lane,
+      lanes: Math.max(1, lanes.length),
+      parentLanes,
+    };
+  });
+}
+
 // Keep visible diff if post-action refresh fails transiently.
 export function refreshedGitDiff(
   current: GitResult["diff"],
@@ -166,26 +203,26 @@ export function renderGitPanel(
     el(
       "div",
       "git-meta muted",
-      `${current}${state.upstream ? ` -> ${state.upstream}` : " (no upstream)"}  ahead ${state.ahead}  behind ${state.behind}${state.truncated ? "  (file list truncated)" : ""}`,
+      `${current}${state.upstream ? ` -> ${state.upstream}` : " (no upstream)"}  ↑${state.ahead} ↓${state.behind}${state.truncated ? "  (file list truncated)" : ""}`,
     ),
   );
 
   const remoteRow = el("div", "git-row");
   remoteRow.append(
     button(
-      "Fetch",
+      "↻ Fetch",
       "git fetch --prune",
       () => void handlers.action({ action: "fetch" }),
       busy,
     ),
     button(
-      "Pull",
+      "↓ Pull",
       "git pull --ff-only",
       () => void handlers.action({ action: "pull" }),
       busy,
     ),
     button(
-      "Push",
+      "↑ Push",
       "git push, never force",
       () => {
         const protectedBranch = !!state.protectedBranch;
@@ -396,17 +433,70 @@ export function renderGitPanel(
     );
   }
 
-  container.append(el("h3", "git-group-title", "History"));
-  for (const commit of state.history) {
+  container.append(el("h3", "git-group-title", "Graph"));
+  const graphRows = gitGraphRows(state.history);
+  const laneColors = ["#2fbf8f", "#5c9ce6", "#e8b34b", "#e05d5d", "#b48ce8"];
+  state.history.forEach((commit, index) => {
+    const graph = graphRows[index];
     const row = button(
-      `${commit.shortHash} ${commit.subject}`,
+      "",
       `${commit.author} ${commit.date}`,
       () => void handlers.action({ action: "commitDiff", hash: commit.hash }),
       busy,
     );
-    row.className = "git-history-row";
+    row.className = "git-graph-row";
+    const width = Math.max(18, graph.lanes * 14);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} 40`);
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", "40");
+    svg.setAttribute("aria-hidden", "true");
+    const x = (lane: number) => 7 + lane * 14;
+    for (const parentLane of graph.parentLanes) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      line.setAttribute(
+        "d",
+        parentLane === graph.lane
+          ? `M ${x(graph.lane)} 20 L ${x(parentLane)} 40`
+          : `M ${x(graph.lane)} 20 C ${x(graph.lane)} 32, ${x(parentLane)} 28, ${x(parentLane)} 40`,
+      );
+      line.setAttribute("stroke", laneColors[parentLane % laneColors.length]);
+      line.setAttribute("fill", "none");
+      line.setAttribute("stroke-width", "2");
+      svg.append(line);
+    }
+    if (index > 0) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", String(x(graph.lane)));
+      line.setAttribute("y1", "0");
+      line.setAttribute("x2", String(x(graph.lane)));
+      line.setAttribute("y2", "20");
+      line.setAttribute("stroke", laneColors[graph.lane % laneColors.length]);
+      line.setAttribute("stroke-width", "2");
+      svg.prepend(line);
+    }
+    const node = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    node.setAttribute("cx", String(x(graph.lane)));
+    node.setAttribute("cy", "20");
+    node.setAttribute("r", commit.parents.length > 1 ? "5" : "4");
+    node.setAttribute("fill", laneColors[graph.lane % laneColors.length]);
+    node.setAttribute("stroke", "var(--bg)");
+    node.setAttribute("stroke-width", "2");
+    svg.append(node);
+    const text = el("span", "git-graph-text");
+    const subject = el("span", "git-graph-subject", commit.subject);
+    const meta = el(
+      "span",
+      "git-graph-meta muted",
+      `${commit.shortHash} ${commit.author} ${commit.date}`,
+    );
+    text.append(subject, meta);
+    row.append(svg, text);
+    for (const ref of commit.refs) {
+      row.append(el("span", "git-ref-chip", ref.replace("HEAD -> ", "")));
+    }
     container.append(row);
-  }
+  });
   if (commitText) {
     const pre = el("pre", "git-commit-diff", commitText);
     container.append(pre);

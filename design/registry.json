@@ -259,7 +259,7 @@
         "renderGroup(\"Staged\"",
         "renderGroup(\"Changes\"",
         "renderGroup(\"Untracked\"",
-        "ahead ${state.ahead}",
+        "\u2191${state.ahead}",
         "deferred (501)"
       ],
       "component": "gitPanel.ts",

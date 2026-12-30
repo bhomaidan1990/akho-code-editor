@@ -3061,40 +3061,10 @@ async function closeFolder(project: { id: string; name: string }) {
 }
 
 function renderProjectTabs(state: ProjectState) {
-  const tabStrip = byId("project-tabs");
-  tabStrip.hidden = state.projects.length < 1;
-  tabStrip.replaceChildren(
-    ...state.projects.map((project) => {
-      const tab = element(
-        "div",
-        `project-tab${project.id === state.activeId ? " active" : ""}`,
-      );
-      tab.setAttribute("role", "tab");
-      tab.title = project.hostPath ?? project.path;
-      const icon = element("span", "icon");
-      icon.innerHTML = folderIcon(project.name, project.id === state.activeId);
-      const close = element("button", "close");
-      close.title = "Close folder";
-      close.innerHTML =
-        '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>';
-      close.onclick = (event) => {
-        event.stopPropagation();
-        closeFolder(project);
-      };
-      tab.append(icon, element("span", "name", project.name), close);
-      tab.onclick = () => void desktop.activate(project.id);
-      tab.onauxclick = (event) => {
-        if (event.button === 1) {
-          event.preventDefault();
-          closeFolder(project);
-        }
-      };
-      return tab;
-    }),
-  );
   byId("home").classList.toggle("active", !state.activeId);
+  const active = state.projects.find((project) => project.id === state.activeId);
+  if (active) byId("workspace-name").textContent = active.name;
 }
-
 async function switchProject(state: ProjectState) {
   if (state.activeId !== activeProjectId) {
     if (navigationTimer) clearTimeout(navigationTimer);
@@ -3597,9 +3567,13 @@ async function renderProviders() {
       }),
   );
   const sshBox = byId("ssh-hosts");
-  const unregisteredHosts = (sshHosts ?? []).filter(
-    (host) => !devices.has(host.host),
-  );
+  const unregisteredHosts = (sshHosts ?? [])
+    .filter((host) => !devices.has(host.host))
+    .sort(
+      (a, b) =>
+        Number(b.source === "saved") - Number(a.source === "saved") ||
+        a.host.localeCompare(b.host),
+    );
   sshBox.replaceChildren(
     ...(unregisteredHosts.length
       ? [
@@ -3614,8 +3588,8 @@ async function renderProviders() {
               "span",
               "",
               sshHost.connected
-                ? `${sshHost.user ? `${sshHost.user}@` : ""}${sshHost.host} · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
-                : `${sshHost.user ? `${sshHost.user}@` : ""}${sshHost.host} · disconnected`,
+                ? `${sshHost.host} · Connected · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
+                : `${sshHost.host} · Disconnected · 0 models`,
             );
             const toggle = element(
               "button",
