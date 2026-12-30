@@ -81,6 +81,8 @@ class FakeEl {
   disabled = false;
   selected = false;
   onclick: (() => void) | null = null;
+  onkeydown: ((event: any) => void) | null = null;
+  hidden = false;
   onchange: (() => void) | null = null;
   tag: string;
   constructor(tag: string) {
@@ -175,7 +177,7 @@ test("renders git panel clean and no-repo states", () => {
   assert.ok(texts(clean.container).includes("Working tree clean."));
   assert.ok(texts(clean.container).some((t) => t.includes("↑2")));
   const commit = findAll(clean.container, "button").find(
-    (b) => b.textContent === "Commit staged",
+    (b) => b.className === "git-commit-main",
   );
   assert.equal(commit?.disabled, true);
   const noRepo = render(gitState({ isRepo: false }));
@@ -223,10 +225,11 @@ test("renders git panel dirty conflict detached states and panel actions", () =>
   );
   const shown = texts(container);
   for (const expected of [
-    "Conflicts (1)",
-    "Staged (1)",
-    "Changes (1)",
-    "Untracked (1)",
+    "Merge Changes",
+    "Staged Changes",
+    "Changes",
+    "Untracked",
+    "U",
     "Graph",
     "Stash",
     "Diff: changed.ts",
@@ -236,13 +239,13 @@ test("renders git panel dirty conflict detached states and panel actions", () =>
   assert.ok(shown.some((t) => t.includes("↓1")));
   const buttons = findAll(container, "button");
   const click = (label: string, index = 0) =>
-    buttons.filter((b) => b.textContent === label)[index]?.onclick?.();
-  const box = findAll(container, "textarea")[0];
+    buttons.filter((b) => b.title === label)[index]?.onclick?.();
+  const box = findAll(container, "input")[0];
   box.value = "feat: git panel";
   click("Commit staged");
-  click("Stage", 1);
+  click("Stage file", 1);
   click("Stage hunk");
-  click("↻ Fetch");
+  click("Fetch");
   assert.deepEqual(actions, [
     { action: "commit", message: "feat: git panel" },
     { action: "stage", path: "changed.ts" },

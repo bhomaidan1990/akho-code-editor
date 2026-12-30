@@ -105,6 +105,7 @@ import { parseArgvInput } from "./shellPanelInput";
 import {
   addProblem,
   matchProblemsInText,
+  problemCounts,
   replaceProblemsBySource,
   toolStatusProblems,
   type ProblemDiagnostic,
@@ -4876,7 +4877,7 @@ function allProblems(): ProblemDiagnostic[] {
 function updateProblemsBadge() {
   const badge = document.getElementById("problems-badge");
   if (!badge) return;
-  const count = allProblems().length;
+  const count = problemCounts(allProblems()).actionable;
   badge.textContent = count ? String(count) : "";
   badge.hidden = count === 0;
   const tab = document.querySelector('[data-panel="problems"]');
@@ -4891,11 +4892,12 @@ function renderProblems() {
   const summary = byId("problems-summary");
   const detail = byId("problems-detail");
   const problems = allProblems();
-  const errors = problems.filter((item) => item.severity === "error").length;
-  const warnings = problems.filter((item) => item.severity === "warning").length;
-  summary.textContent = problems.length
-    ? `${problems.length} problems, ${errors} errors, ${warnings} warnings`
-    : "No problems detected";
+  const { errors, warnings, info, actionable } = problemCounts(problems);
+  summary.textContent = actionable
+    ? `${actionable} problems, ${errors} errors, ${warnings} warnings${info ? `, ${info} info` : ""}`
+    : info
+      ? `No problems detected, ${info} info`
+      : "No problems detected";
   detail.textContent = selectedProblemDetail;
   detail.hidden = !selectedProblemDetail;
   if (!problems.length) {
@@ -4913,15 +4915,20 @@ function renderProblems() {
     const row = element("button", "problem-row");
     row.type = "button";
     row.dataset.source = problem.source;
-    const location = problem.file
-      ? `${problem.file}${problem.line ? `:${problem.line}` : ""}${problem.column ? `:${problem.column}` : ""}`
-      : problem.source;
     row.append(
       element("span", `problem-severity ${problem.severity}`, problem.severity),
       element("span", "problem-source", problem.source),
-      element("span", "problem-file", location),
-      element("span", "problem-message", problem.message),
     );
+    if (problem.file) {
+      row.append(
+        element(
+          "span",
+          "problem-file",
+          `${problem.file}${problem.line ? `:${problem.line}` : ""}${problem.column ? `:${problem.column}` : ""}`,
+        ),
+      );
+    }
+    row.append(element("span", "problem-message", problem.message));
     row.title = problem.detail || problem.message;
     row.onclick = async () => {
       selectedProblemDetail = [

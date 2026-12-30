@@ -103,7 +103,7 @@ export function toolStatusProblems(status: ToolStatus): ProblemDiagnostic[] {
           : status.codeReview.state === "indexing"
             ? "warning"
             : "info",
-      message: `code-review-graph ${status.codeReview.state}: ${status.codeReview.detail}`,
+      message: status.codeReview.detail,
       detail: status.codeReview.detail,
     });
   }
@@ -111,7 +111,7 @@ export function toolStatusProblems(status: ToolStatus): ProblemDiagnostic[] {
     problems.push({
       source: "GitHubMCP",
       severity: status.github.state === "error" ? "error" : "info",
-      message: `GitHub MCP ${status.github.state}: ${status.github.detail}`,
+      message: status.github.detail,
       detail: status.github.detail,
     });
   }
@@ -124,4 +124,13 @@ export function replaceProblemsBySource(
   next: ProblemDiagnostic[],
 ): ProblemDiagnostic[] {
   return [...problems.filter((p) => !sources.includes(p.source)), ...next];
+}
+
+export function problemCounts(problems: ProblemDiagnostic[]) {
+  const errors = problems.filter((item) => item.severity === "error").length;
+  const warnings = problems.filter(
+    (item) => item.severity === "warning",
+  ).length;
+  const info = problems.length - errors - warnings;
+  return { errors, warnings, info, actionable: errors + warnings };
 }
