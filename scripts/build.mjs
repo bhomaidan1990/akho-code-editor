@@ -1,4 +1,5 @@
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +37,12 @@ await esbuild.build({
   logLevel: "warning",
 });
 
-copyFileSync(join(root, "index.html"), join(outDir, "index.html"));
+const hash = (file) =>
+  createHash("sha256").update(readFileSync(join(outDir, file))).digest("hex").slice(0, 12);
+const index = readFileSync(join(root, "index.html"), "utf8")
+  .replace("./workbench.css", `./workbench.css?v=${hash("workbench.css")}`)
+  .replace("./workbench.js", `./workbench.js?v=${hash("workbench.js")}`);
+writeFileSync(join(outDir, "index.html"), index);
 copyFileSync(join(root, "icon.svg"), join(outDir, "icon.svg"));
 const pdfjsDir = dirname(require.resolve("pdfjs-dist/package.json"));
 for (const assets of ["cmaps", "standard_fonts", "wasm"]) {

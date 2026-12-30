@@ -71,6 +71,13 @@ export interface ApplyState {
   txOutcome?: string;
 }
 
+export interface FolderListing {
+  root: string;
+  path: string;
+  parent: string | null;
+  entries: { name: string; path: string }[];
+}
+
 export interface ProjectInfo {
   id: string;
   path: string;
@@ -322,6 +329,8 @@ export interface HostApi {
   activate(id: string | null): Promise<void>;
   closeProject(id: string): Promise<void>;
   openFolder(): Promise<void>;
+  browseFolders(path?: string): Promise<FolderListing>;
+  openFolderPath(path: string): Promise<void>;
   openRecent(path: string): Promise<void>;
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
   forgetRecent(path: string): Promise<void>;
@@ -504,7 +513,8 @@ export function createHostApi(): HostApi {
   }
 
   function storedOllamaUrl(): string {
-    return localStorage.getItem("akho.ollamaUrl") ?? "http://127.0.0.1:11434";
+    const stored = localStorage.getItem("akho.ollamaUrl")?.trim() ?? "";
+    return URL.canParse(stored) ? stored : "http://127.0.0.1:11434";
   }
 
   async function api(path: string, init: RequestInit = {}): Promise<any> {
@@ -821,6 +831,13 @@ export function createHostApi(): HostApi {
     projects: loadWorkspaces,
     async activate(id) {
       activeId = id;
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      if (frame && id) {
+        const src = `/chat/?workspace=${encodeURIComponent(id)}`;
+        if (!frame.src.endsWith(src)) frame.src = src;
+      }
       if (id) {
         closed.delete(id);
         localStorage.setItem("akho.activeWorkspace", id);
@@ -835,17 +852,23 @@ export function createHostApi(): HostApi {
       }
       notifyProjects();
     },
-    async openFolder() {
-      const path = window.prompt(
-        "Workspace path on the backend host, under AKHO_WORKSPACE_ROOT",
-      );
-      if (!path) return;
+    async browseFolders(path = "") {
+      return api(`/api/folders?path=${encodeURIComponent(path)}`);
+    },
+    async openFolderPath(path) {
       const body = await api("/api/workspaces", {
         method: "POST",
         body: JSON.stringify({ path }),
       });
       await loadWorkspaces();
       await host.activate(body.workspace.id);
+    },
+    async openFolder() {
+      const path = window.prompt(
+        "Folder under the mounted workspaces root, for example cont_dev",
+      );
+      if (!path) return;
+      await host.openFolderPath(path.trim());
     },
     async openRecent(path) {
       const body = await api("/api/workspaces", {
@@ -902,6 +925,9 @@ export function createHostApi(): HostApi {
       document.body.classList.toggle("light");
     },
     async setOllama(url) {
+      if (!URL.canParse(url.trim())) {
+        throw new Error("Ollama URL must be a valid http(s) URL");
+      }
       const parsed = new URL(url.trim());
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("Ollama URL must be http(s)");
