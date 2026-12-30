@@ -90,6 +90,8 @@ export interface SshHostInfo {
   ollamaUrl?: string;
   approvalUrl?: string;
   error?: string;
+  message?: string;
+  state?: string;
 }
 
 export interface ProjectInfo {
@@ -729,10 +731,16 @@ export function createHostApi(): HostApi {
               .map((entry: any) => ({
                 id: entry.host,
                 label: entry.host,
-                state: entry.connected ? "connected" : "disconnected",
                 detail: entry.connected
                   ? `Connected · ${entry.models.length} models`
                   : entry.error || "Disconnected · 0 models",
+                state: entry.connected
+                  ? "connected"
+                  : entry.state === "offline"
+                    ? "offline"
+                    : entry.state
+                      ? "failed"
+                      : "disconnected",
                 approvalUrl: entry.approvalUrl,
               }));
           },
@@ -752,7 +760,10 @@ export function createHostApi(): HostApi {
                   autoConnect: false,
                 },
               });
-              if (result.warning?.includes("approval needed")) {
+              if (
+                result.warning &&
+                !result.warning.startsWith("SSH tunnel connected")
+              ) {
                 throw new Error(result.warning);
               }
             } else {
@@ -1029,7 +1040,9 @@ export function createHostApi(): HostApi {
         body: JSON.stringify({ host, disconnect, ...machine }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok && !body?.approvalUrl) {
+      // Structured expected outcomes (offline, approval) return as a
+      // result the UI shows in place, never as a console HTTP error.
+      if (!response.ok && !body?.approvalUrl && !body?.state) {
         throw new Error(
           body?.error ?? `SSH connect failed (${response.status})`,
         );
@@ -1153,7 +1166,14 @@ export function createHostApi(): HostApi {
           };
         }
         if (!result.connected || !result.ollamaUrl) {
-          throw new Error(result.error ?? `SSH connect to ${hostName} failed`);
+          return {
+            hasKey: false,
+            persisted: true,
+            warning:
+              result.error ??
+              result.message ??
+              `SSH connect to ${hostName} failed`,
+          };
         }
         const title = String(input.title ?? hostName).trim() || hostName;
         // Register as provider ollama at the tunnel root, not openai
@@ -1303,7 +1323,12 @@ export function createHostApi(): HostApi {
           };
     },
     async setSshConnected(id, connected) {
-      await host.connectSsh(id, !connected);
+      const result = await host.connectSsh(id, !connected);
+      if (connected && !result.connected) {
+        throw new Error(
+          result.error ?? result.message ?? `SSH connect to ${id} failed`,
+        );
+      }
     },
     onSshStatus(handler) {
       handlers.sshStatus.push(handler);
