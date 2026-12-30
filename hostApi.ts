@@ -395,7 +395,10 @@ export interface HostApi {
   shellCancel(runId: string): Promise<boolean>;
   terminalCreate(cols: number, rows: number): Promise<{ id: string }>;
   terminalInput(id: string, data: string): Promise<void>;
-  terminalOutput(id: string, offset: number): Promise<{ data: string; offset: number; exited: number | null }>;
+  terminalOutput(
+    id: string,
+    offset: number,
+  ): Promise<{ data: string; offset: number; exited: number | null }>;
   terminalResize(id: string, cols: number, rows: number): Promise<void>;
   terminalKill(id: string): Promise<void>;
   onShellStarted(
@@ -728,7 +731,8 @@ export function createHostApi(): HostApi {
                 state: entry.connected ? "connected" : "disconnected",
                 detail: entry.connected
                   ? `Connected · ${entry.models.length} models`
-                  : "Disconnected · 0 models",
+                  : entry.error || "Disconnected · 0 models",
+                approvalUrl: entry.approvalUrl,
               }));
           },
           async setConnected(id: string, connected: boolean) {
@@ -1105,7 +1109,7 @@ export function createHostApi(): HostApi {
         canStoreKeys: true,
         providers: (entries ?? []).map((entry) => ({
           id: providerId(entry),
-          provider: "openai",
+          provider: (entry as any).provider ?? "openai",
           title: entry.name,
           models: [entry.model],
           apiBase: entry.apiBase,
@@ -1151,7 +1155,10 @@ export function createHostApi(): HostApi {
           throw new Error(result.error ?? `SSH connect to ${hostName} failed`);
         }
         const title = String(input.title ?? hostName).trim() || hostName;
-        const apiBase = ollamaBase(result.ollamaUrl);
+        // Register as provider ollama at the tunnel root, not openai
+        // at /v1: only the Ollama provider reads /api/show metadata
+        // (thinking, vision, tools, context) and sends think options.
+        const apiBase = String(result.ollamaUrl).replace(/\/+$/, "");
         const existing: CustomProviderModel[] =
           (await requestEnvelope(
             "config/listCustomProviderModels",
@@ -1172,6 +1179,7 @@ export function createHostApi(): HostApi {
             name: model,
             apiBase,
             model,
+            provider: "ollama",
             origin: "ssh",
             originName: title,
           });
@@ -1390,10 +1398,13 @@ export function createHostApi(): HostApi {
       );
     },
     async terminalResize(id, cols, rows) {
-      await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/resize`, {
-        method: "POST",
-        body: JSON.stringify({ cols, rows }),
-      });
+      await api(
+        `/api/workspaces/${await workspaceId()}/terminal/${id}/resize`,
+        {
+          method: "POST",
+          body: JSON.stringify({ cols, rows }),
+        },
+      );
     },
     async terminalKill(id) {
       await api(`/api/workspaces/${await workspaceId()}/terminal/${id}/kill`, {

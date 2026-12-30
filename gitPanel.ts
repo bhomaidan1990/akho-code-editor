@@ -45,9 +45,7 @@ export interface GitGraphRow {
   parentLanes: number[];
 }
 
-export function gitGraphRows(
-  history: GitState["history"],
-): GitGraphRow[] {
+export function gitGraphRows(history: GitState["history"]): GitGraphRow[] {
   const lanes: (string | undefined)[] = [];
   return history.map((commit) => {
     let lane = lanes.indexOf(commit.hash);
@@ -453,7 +451,10 @@ export function renderGitPanel(
     svg.setAttribute("aria-hidden", "true");
     const x = (lane: number) => 7 + lane * 14;
     for (const parentLane of graph.parentLanes) {
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const line = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "path",
+      );
       line.setAttribute(
         "d",
         parentLane === graph.lane
@@ -466,7 +467,10 @@ export function renderGitPanel(
       svg.append(line);
     }
     if (index > 0) {
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      const line = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "line",
+      );
       line.setAttribute("x1", String(x(graph.lane)));
       line.setAttribute("y1", "0");
       line.setAttribute("x2", String(x(graph.lane)));
@@ -475,7 +479,10 @@ export function renderGitPanel(
       line.setAttribute("stroke-width", "2");
       svg.prepend(line);
     }
-    const node = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    const node = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "circle",
+    );
     node.setAttribute("cx", String(x(graph.lane)));
     node.setAttribute("cy", "20");
     node.setAttribute("r", commit.parents.length > 1 ? "5" : "4");
@@ -490,11 +497,15 @@ export function renderGitPanel(
       "git-graph-meta muted",
       `${commit.shortHash} ${commit.author} ${commit.date}`,
     );
-    text.append(subject, meta);
-    row.append(svg, text);
+    const second = el("span", "git-graph-second");
+    second.append(meta);
     for (const ref of commit.refs) {
-      row.append(el("span", "git-ref-chip", ref.replace("HEAD -> ", "")));
+      const chip = el("span", "git-ref-chip", ref.replace("HEAD -> ", ""));
+      chip.title = chip.textContent ?? "";
+      second.append(chip);
     }
+    text.append(subject, second);
+    row.append(svg, text);
     container.append(row);
   });
   if (commitText) {

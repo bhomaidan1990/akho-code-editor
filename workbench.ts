@@ -2891,9 +2891,132 @@ function closeOverlays() {
 
 let folderBrowserPath = "";
 let folderBrowserParent: string | null = null;
+let folderBrowserEntries: { name: string; path: string; isDir: boolean }[] = [];
+let folderBrowserSelected = "";
+let folderBrowserPreviousHeading: string | null = null;
+let folderBrowserView: "list" | "grid" =
+  localStorage.getItem("akho.folderBrowserView") === "grid" ? "grid" : "list";
+
+function renderFolderBreadcrumb(path: string) {
+  const nav = byId("folder-browser-breadcrumb");
+  const parts = path.split("/").filter(Boolean);
+  const crumbs: { label: string; path: string }[] = [{ label: "/", path: "/" }];
+  parts.forEach((part, i) =>
+    crumbs.push({ label: part, path: "/" + parts.slice(0, i + 1).join("/") }),
+  );
+  nav.replaceChildren(
+    ...crumbs.flatMap((crumb, i) => {
+      const button = element("button", "", crumb.label);
+      button.type = "button";
+      button.title = crumb.path;
+      if (i === crumbs.length - 1) button.setAttribute("aria-current", "page");
+      button.onclick = () => void showOpenFolder(crumb.path);
+      return i ? [element("span", "crumb-sep", "/"), button] : [button];
+    }),
+  );
+}
+
+function renderFolderEntries() {
+  const list = byId("folder-browser-list");
+  const filter = byId<HTMLInputElement>("folder-browser-filter")
+    .value.trim()
+    .toLowerCase();
+  list.classList.toggle("grid", folderBrowserView === "grid");
+  byId("folder-browser-view-list").setAttribute(
+    "aria-pressed",
+    String(folderBrowserView === "list"),
+  );
+  byId("folder-browser-view-grid").setAttribute(
+    "aria-pressed",
+    String(folderBrowserView === "grid"),
+  );
+  const entries = folderBrowserEntries.filter(
+    (entry) => !filter || entry.name.toLowerCase().includes(filter),
+  );
+  if (!entries.length) {
+    list.replaceChildren(
+      element(
+        "li",
+        "muted",
+        filter ? "No entries match the filter." : "Empty folder.",
+      ),
+    );
+    return;
+  }
+  list.replaceChildren(
+    ...entries.map((entry) => {
+      const item = element(
+        "li",
+        entry.isDir ? "folder-entry" : "file-entry muted",
+      );
+      item.title = entry.path;
+      item.tabIndex = 0;
+      item.setAttribute("role", "option");
+      item.setAttribute(
+        "aria-selected",
+        String(folderBrowserSelected === entry.path),
+      );
+      item.classList.toggle("selected", folderBrowserSelected === entry.path);
+      const icon = element("span", "folder-entry-icon");
+      icon.innerHTML = entry.isDir
+        ? folderIcon(entry.name, false)
+        : fileIcon(entry.name);
+      const meta = entry.isDir
+        ? "Folder"
+        : entry.name.includes(".")
+          ? entry.name.split(".").pop()!.toUpperCase() + " file"
+          : "File";
+      item.append(
+        icon,
+        element(
+          "span",
+          "folder-entry-name",
+          entry.isDir ? entry.name + "/" : entry.name,
+        ),
+        element("span", "folder-entry-meta", meta),
+      );
+      const select = () => {
+        folderBrowserSelected = entry.isDir ? entry.path : "";
+        for (const child of list.children) {
+          const el = child as HTMLElement;
+          const selected = el.title === folderBrowserSelected;
+          el.classList.toggle("selected", selected);
+          el.setAttribute("aria-selected", String(selected));
+        }
+      };
+      item.onclick = select;
+      item.ondblclick = () => {
+        if (entry.isDir) void openFolderEntry(entry.path);
+      };
+      item.onkeydown = (event) => {
+        if (event.key === "Enter" && entry.isDir) {
+          event.preventDefault();
+          void openFolderEntry(entry.path);
+        } else if (event.key === " ") {
+          event.preventDefault();
+          select();
+        }
+      };
+      return item;
+    }),
+  );
+}
+
+function cancelOpenFolder() {
+  // Browsing never activates a workspace, so the previous heading and
+  // tree are still live. Restore the heading text defensively and close.
+  if (folderBrowserPreviousHeading !== null) {
+    byId("workspace-name").textContent = folderBrowserPreviousHeading;
+  }
+  folderBrowserSelected = "";
+  closeOverlays();
+}
 
 async function showOpenFolder(path = "") {
   byId("file-menu").hidden = true;
+  if (byId("folder-browser").hidden) {
+    folderBrowserPreviousHeading = byId("workspace-name").textContent;
+  }
   setOverlay(byId("folder-browser"));
   const note = byId("folder-browser-note");
   const list = byId("folder-browser-list");
@@ -2901,30 +3024,18 @@ async function showOpenFolder(path = "") {
     const listing = await desktop.browseFolders(path);
     folderBrowserPath = listing.path;
     folderBrowserParent = listing.parent;
+    folderBrowserEntries = listing.entries;
+    folderBrowserSelected = "";
     byId("folder-browser-path").textContent = listing.path;
     byId<HTMLInputElement>("folder-browser-input").value = listing.path;
+    byId<HTMLInputElement>("folder-browser-filter").value = "";
+    const depth = listing.path.split("/").filter(Boolean).length;
     note.textContent =
-      (listing.warning ??
-        "Opening a folder makes it writable by the agent wherever your OS user permissions allow.") +
-      " Click a folder to browse it, double-click or Open this folder to open it. Files are shown for orientation.";
-    list.replaceChildren(
-      ...listing.entries.map((entry) => {
-        const item = element(
-          "li",
-          entry.isDir ? "folder-entry" : "file-entry muted",
-          entry.isDir ? `${entry.name}/` : entry.name,
-        );
-        item.title = entry.path;
-        if (entry.isDir) {
-          item.onclick = () => void showOpenFolder(entry.path);
-          item.ondblclick = () => void openFolderEntry(entry.path);
-        }
-        return item;
-      }),
-    );
-    if (!listing.entries.length) {
-      list.replaceChildren(element("li", "muted", "Empty folder."));
-    }
+      (depth <= 1 ? "System folder. " : "") +
+      "The agent can write in the opened folder wherever your OS user can. Only open folders you trust. Single click selects, double-click opens.";
+    note.title = listing.warning ?? "";
+    renderFolderBreadcrumb(listing.path);
+    renderFolderEntries();
   } catch (error) {
     note.textContent = String((error as Error)?.message ?? error);
     list.replaceChildren();
@@ -3062,7 +3173,9 @@ async function closeFolder(project: { id: string; name: string }) {
 
 function renderProjectTabs(state: ProjectState) {
   byId("home").classList.toggle("active", !state.activeId);
-  const active = state.projects.find((project) => project.id === state.activeId);
+  const active = state.projects.find(
+    (project) => project.id === state.activeId,
+  );
   if (active) byId("workspace-name").textContent = active.name;
 }
 async function switchProject(state: ProjectState) {
@@ -4251,7 +4364,6 @@ function showTerminalNeedsProjectHint() {
   byId<HTMLButtonElement>("welcome-open")?.focus();
 }
 
-
 type PanelTab = "terminal" | "logs" | "problems" | "plan" | "plan-execution";
 let openPanel: PanelTab | null = null;
 
@@ -4420,7 +4532,6 @@ function wirePanel() {
   }, 3000);
 }
 
-
 interface TerminalSession {
   id: string;
   name: string;
@@ -4496,8 +4607,9 @@ async function pollTerminal(session: TerminalSession) {
       const atEnd =
         session.pane.scrollTop + session.pane.clientHeight >=
         session.pane.scrollHeight - 40;
-      session.pane.textContent =
-        ((session.pane.textContent ?? "") + stripAnsi(result.data)).slice(-200000);
+      session.pane.textContent = (
+        (session.pane.textContent ?? "") + stripAnsi(result.data)
+      ).slice(-200000);
       if (atEnd) session.pane.scrollTop = session.pane.scrollHeight;
     }
     if (result.exited !== null && !session.exited) {
@@ -4601,26 +4713,42 @@ function wirePanelResize() {
   let startHeight = 0;
   let maximized = false;
   let restoreHeight = 0;
-  panel.addEventListener("pointerdown", (event) => {
+  const setPanelHeight = (height: number) => {
+    const clamped = Math.min(window.innerHeight * 0.8, Math.max(120, height));
+    panel.style.setProperty("--panel-height", `${clamped}px`);
+    localStorage.setItem("akho.panelHeight", String(Math.round(clamped)));
+    layoutTerminals();
+  };
+  const startResize = (event: PointerEvent) => {
+    if (openPanel === null) return;
+    event.preventDefault();
     const rect = panel.getBoundingClientRect();
-    if (event.clientY - rect.top > 6 || openPanel === null) return;
     startY = event.clientY;
     startHeight = rect.height;
-    const move = (e: PointerEvent) => {
-      const height = Math.min(
-        window.innerHeight * 0.8,
-        Math.max(120, startHeight + (startY - e.clientY)),
-      );
-      panel.style.setProperty("--panel-height", `${height}px`);
-      localStorage.setItem("akho.panelHeight", String(Math.round(height)));
-      layoutTerminals();
-    };
+    const move = (e: PointerEvent) =>
+      setPanelHeight(startHeight + (startY - e.clientY));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+  };
+  const handle = byId("panel-resize-handle");
+  handle.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    startResize(event);
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowUp" ? 16 : -16;
+    setPanelHeight(panel.getBoundingClientRect().height + delta);
+  });
+  panel.addEventListener("pointerdown", (event) => {
+    const rect = panel.getBoundingClientRect();
+    if (event.clientY - rect.top > 6) return;
+    startResize(event);
   });
   panel.addEventListener("dblclick", (event) => {
     const rect = panel.getBoundingClientRect();
@@ -5172,7 +5300,16 @@ async function init() {
     if (folderBrowserParent !== null) void showOpenFolder(folderBrowserParent);
   };
   byId("folder-browser-open").onclick = () =>
-    void openFolderEntry(folderBrowserPath);
+    void openFolderEntry(folderBrowserSelected || folderBrowserPath);
+  byId("folder-browser-cancel").onclick = cancelOpenFolder;
+  byId<HTMLInputElement>("folder-browser-filter").oninput = renderFolderEntries;
+  for (const view of ["list", "grid"] as const) {
+    byId("folder-browser-view-" + view).onclick = () => {
+      folderBrowserView = view;
+      localStorage.setItem("akho.folderBrowserView", view);
+      renderFolderEntries();
+    };
+  }
   byId("folder-browser-go").onclick = () =>
     void showOpenFolder(
       byId<HTMLInputElement>("folder-browser-input").value.trim(),
