@@ -4590,7 +4590,14 @@ function markerProblems(): ProblemDiagnostic[] {
   return tabs.flatMap((tab) =>
     monaco.editor.getModelMarkers({ resource: tab.model.uri }).map((marker) => ({
       source:
-        marker.source === "ts" || marker.source === "typescript"
+        marker.source === "ts" ||
+        marker.source === "typescript" ||
+        (marker.code !== undefined &&
+          /^\d+$/.test(
+            typeof marker.code === "string"
+              ? marker.code
+              : String(marker.code.value),
+          ))
           ? "Type"
           : marker.source
             ? marker.source
@@ -4754,6 +4761,29 @@ function installProblemCapture() {
     if (data?.type === "akho/diagnostic" && data.diagnostic?.message) {
       ingestProblem(data.diagnostic);
     }
+  });
+  let editorFieldCounter = 0;
+  const tagEditorFields = () => {
+    for (const field of document.querySelectorAll<HTMLTextAreaElement>(
+      ".monaco-editor textarea",
+    )) {
+      if (!field.id) {
+        editorFieldCounter += 1;
+        field.id = `editor-input-${editorFieldCounter}`;
+      }
+      if (!field.name) field.name = field.id;
+      if (!field.getAttribute("autocomplete")) {
+        field.setAttribute("autocomplete", "off");
+      }
+      if (!field.getAttribute("aria-label")) {
+        field.setAttribute("aria-label", "Editor input");
+      }
+    }
+  };
+  tagEditorFields();
+  new MutationObserver(tagEditorFields).observe(document.body, {
+    childList: true,
+    subtree: true,
   });
   monaco.editor.onDidChangeMarkers(() => {
     updateProblemsBadge();
