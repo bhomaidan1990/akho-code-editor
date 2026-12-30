@@ -94,3 +94,52 @@ export class OllamaParallelLoadGate {
     return token === this.sequence && requestedScope === currentScope && !dirty;
   }
 }
+
+export function sameOllamaParallelSettings(
+  a: OllamaParallelSettings,
+  b: OllamaParallelSettings,
+): boolean {
+  return a.scope === b.scope &&
+    a.parallelSlots === b.parallelSlots &&
+    a.maxLoadedModels === b.maxLoadedModels &&
+    a.contextWarningTokens === b.contextWarningTokens;
+}
+
+export function ollamaParallelResultMatches(
+  result: OllamaParallelResult,
+  scope: string,
+): boolean {
+  return result.scope === scope && result.settings.scope === scope;
+}
+
+export function ollamaParallelErrorStatus(
+  action: "load" | "save",
+  scope: string,
+  error: unknown,
+): string {
+  const detail = String((error as Error)?.message ?? error)
+    .replace(/^(Error:\s*)+/, "")
+    .trim() || "unknown error";
+  const restart = action === "save" ? " Ollama was not restarted." : "";
+  return `Could not ${action} Ollama parallel settings for ${scope}: ${detail}.${restart}`;
+}
+
+export class OllamaParallelSaveGate {
+  private sequence = 0;
+  private active: { token: number; settings: OllamaParallelSettings } | null = null;
+  begin(settings: OllamaParallelSettings): number | null {
+    if (this.active) return null;
+    const token = ++this.sequence;
+    this.active = { token, settings: { ...settings } };
+    return token;
+  }
+  get saving(): boolean {
+    return this.active !== null;
+  }
+  finish(token: number, current: OllamaParallelSettings): boolean {
+    if (!this.active || this.active.token !== token) return false;
+    const unchanged = sameOllamaParallelSettings(this.active.settings, current);
+    this.active = null;
+    return unchanged;
+  }
+}

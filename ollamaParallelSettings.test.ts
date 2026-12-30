@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   OllamaParallelLoadGate,
+  OllamaParallelSaveGate,
+  ollamaParallelErrorStatus,
+  ollamaParallelResultMatches,
+  sameOllamaParallelSettings,
   ollamaParallelLoadStatus,
   ollamaParallelSaveRequest,
   ollamaParallelSaveStatus,
@@ -46,4 +51,43 @@ test("stale or dirty loads cannot overwrite current edits", () => {
   assert.equal(gate.current(second, "gpu", "local", false), false);
   assert.equal(gate.current(second, "gpu", "gpu", true), false);
   assert.equal(gate.current(second, "gpu", "gpu", false), true);
+});
+
+test("save gate rejects concurrent saves and stale completion", () => {
+  const gate = new OllamaParallelSaveGate();
+  const first = gate.begin(settings);
+  assert.notEqual(first, null);
+  assert.equal(gate.begin({ ...settings, parallelSlots: 3 }), null);
+  assert.equal(gate.finish(first!, settings), true);
+  const second = gate.begin(settings);
+  assert.notEqual(second, null);
+  assert.equal(gate.finish(first!, settings), false);
+  assert.equal(gate.finish(second!, { ...settings, parallelSlots: 3 }), false);
+});
+
+test("error status preserves backend detail without restart claim", () => {
+  assert.equal(
+    ollamaParallelErrorStatus("save", "gpu", new Error("Error: backend 503 offline")),
+    "Could not save Ollama parallel settings for gpu: backend 503 offline. Ollama was not restarted.",
+  );
+  assert.match(ollamaParallelErrorStatus("load", "local", "network down"), /Could not load.*local: network down/);
+});
+
+test("result scope and snapshot equality guard dirty clearing", () => {
+  const result = parseOllamaParallelResult({ scope: "gpu", settings, health: { ok: false } });
+  assert.equal(ollamaParallelResultMatches(result, "local"), false);
+  assert.equal(ollamaParallelResultMatches(result, "gpu"), true);
+  assert.equal(sameOllamaParallelSettings(settings, { ...settings }), true);
+  assert.equal(sameOllamaParallelSettings(settings, { ...settings, scope: "gpu" }), false);
+});
+
+test("initialization is explicit and load retries on settings open", () => {
+  const workbench = readFileSync(new URL("./workbench.ts", import.meta.url), "utf8");
+  const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  assert.match(workbench, /function wireSettings\(\) \{\s*wireOllamaParallel\(\);/);
+  const reset = workbench.slice(workbench.indexOf("function resetProviderForm()"), workbench.indexOf("function startEditProvider"));
+  assert.doesNotMatch(reset, /wireOllamaParallel/);
+  assert.match(workbench, /wireOllamaParallel\(\);\s*if \(!ollamaParallelDirty && !ollamaParallelSaveGate\.saving\)/);
+  assert.match(index, /id="ollama-parallel-save"/);
+  assert.match(index, /id="ollama-parallel-status"[^>]*aria-live="polite"/);
 });

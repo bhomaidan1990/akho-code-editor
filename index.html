@@ -656,12 +656,12 @@
                       Context warning tokens
                       <input id="ollama-ctx-warning" name="ollama-ctx-warning" autocomplete="off" type="number" min="0" step="1024" value="32768" />
                     </label>
-                    <button type="submit" class="button primary">Save, Manual Restart Required</button>
+                    <button id="ollama-parallel-save" type="submit" class="button primary">Save, Manual Restart Required</button>
                   </form>
                   <p class="muted">
                     Parallel slots multiply context memory. Saving does not restart Ollama: the backend cannot restart it. Restart Ollama manually, then rediscovery refreshes status.
                   </p>
-                  <div id="ollama-parallel-status" class="result"></div>
+                  <div id="ollama-parallel-status" class="result" aria-live="polite"></div>
                 </div>
                 <div id="config-note" class="note" hidden></div>
                 <div id="plaintext-secrets" class="note" hidden></div>

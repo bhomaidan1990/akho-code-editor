@@ -78,8 +78,12 @@ import {
 import { renderPdf } from "./pdfPreview";
 import {
   OllamaParallelLoadGate,
+  OllamaParallelSaveGate,
+  ollamaParallelErrorStatus,
   ollamaParallelLoadStatus,
+  ollamaParallelResultMatches,
   ollamaParallelSaveStatus,
+  validateOllamaParallelSettings,
 } from "./ollamaParallelSettings.ts";
 import { isManagedPlanPath, renderPlanPreview } from "./planPreview";
 import { renderPlanPanel } from "./planPanel";
@@ -3666,7 +3670,6 @@ function resetProviderForm() {
   byId<HTMLInputElement>("provider-key").placeholder = "sk-...";
   byId<HTMLInputElement>("provider-key").disabled = false;
   byId("provider-clear-key-label").hidden = true;
-  wireOllamaParallel();
   const kind = byId<HTMLSelectElement>("provider-kind");
   kind.value = "ollama";
   kind.dispatchEvent(new Event("change"));
@@ -4267,6 +4270,10 @@ async function openSettings(
   byId("settings-config-path").textContent = info.configPath;
   renderSavedLine();
   await renderOllamaRow();
+  wireOllamaParallel();
+  if (!ollamaParallelDirty && !ollamaParallelSaveGate.saving) {
+    void loadOllamaParallel();
+  }
 }
 
 function renderSavedLine() {
@@ -4287,69 +4294,146 @@ function showOllamaResult(result: { url: string; models: string[] | null }) {
 }
 
 const ollamaParallelGate = new OllamaParallelLoadGate();
+const ollamaParallelSaveGate = new OllamaParallelSaveGate();
 let ollamaParallelWired = false;
 let ollamaParallelDirty = false;
+let ollamaParallelLoadedScope: string | null = null;
+
+function ollamaParallelScope() {
+  return byId<HTMLInputElement>("ollama-parallel-scope").value.trim() || "local";
+}
+
+function readOllamaParallelSettings() {
+  return validateOllamaParallelSettings({
+    scope: ollamaParallelScope(),
+    parallelSlots: Number(byId<HTMLInputElement>("ollama-parallel-slots").value),
+    maxLoadedModels: Number(byId<HTMLInputElement>("ollama-max-loaded").value),
+    contextWarningTokens: Number(byId<HTMLInputElement>("ollama-ctx-warning").value),
+  });
+}
+
+function setOllamaParallelSaving(saving: boolean) {
+  for (const id of [
+    "ollama-parallel-scope",
+    "ollama-parallel-slots",
+    "ollama-max-loaded",
+    "ollama-ctx-warning",
+  ]) {
+    byId<HTMLInputElement>(id).disabled = saving;
+  }
+  const button = byId<HTMLButtonElement>("ollama-parallel-save");
+  button.disabled = saving;
+  button.textContent = saving ? "Saving..." : "Save, Manual Restart Required";
+}
 
 function wireOllamaParallel() {
   if (ollamaParallelWired) return;
-  ollamaParallelWired = true;
-  byId<HTMLFormElement>("ollama-parallel-form").onsubmit = async (event) => {
+  const form = byId<HTMLFormElement>("ollama-parallel-form");
+  const scope = byId<HTMLInputElement>("ollama-parallel-scope");
+  const inputs = ["ollama-parallel-slots", "ollama-max-loaded", "ollama-ctx-warning"]
+    .map((id) => byId<HTMLInputElement>(id));
+  byId<HTMLButtonElement>("ollama-parallel-save");
+  byId("ollama-parallel-status");
+  form.onsubmit = async (event) => {
     event.preventDefault();
     await saveOllamaParallel();
   };
-  for (const id of ["ollama-parallel-slots", "ollama-max-loaded", "ollama-ctx-warning"]) {
-    byId<HTMLInputElement>(id).oninput = () => { ollamaParallelDirty = true; };
+  for (const input of inputs) {
+    input.oninput = () => { ollamaParallelDirty = true; };
   }
-  byId<HTMLInputElement>("ollama-parallel-scope").onchange = () => {
-    ollamaParallelDirty = false;
+  scope.onchange = () => {
+    if (ollamaParallelSaveGate.saving) return;
+    if (ollamaParallelDirty && ollamaParallelLoadedScope &&
+        ollamaParallelScope() !== ollamaParallelLoadedScope) {
+      const box = byId("ollama-parallel-status");
+      box.className = "result off";
+      box.textContent =
+        `Unsaved Ollama parallel edits for ${ollamaParallelLoadedScope}. ` +
+        "Save them or restore that scope before loading another scope.";
+      return;
+    }
     void loadOllamaParallel();
   };
-  void loadOllamaParallel();
+  ollamaParallelWired = true;
 }
 
 async function loadOllamaParallel() {
-  const scope = byId<HTMLInputElement>("ollama-parallel-scope").value.trim() || "local";
+  if (ollamaParallelDirty || ollamaParallelSaveGate.saving) return;
+  const scope = ollamaParallelScope();
   const token = ollamaParallelGate.begin(scope);
   const box = byId("ollama-parallel-status");
   try {
     const result = await desktop.ollamaParallel(scope);
-    const currentScope = byId<HTMLInputElement>("ollama-parallel-scope").value.trim() || "local";
-    if (!ollamaParallelGate.current(token, scope, currentScope, ollamaParallelDirty)) return;
+    if (!ollamaParallelResultMatches(result, scope)) {
+      throw new Error(`backend returned scope ${result.scope}`);
+    }
+    if (!ollamaParallelGate.current(token, scope, ollamaParallelScope(), ollamaParallelDirty)) return;
     byId<HTMLInputElement>("ollama-parallel-slots").value = String(result.settings.parallelSlots);
     byId<HTMLInputElement>("ollama-max-loaded").value = String(result.settings.maxLoadedModels);
     byId<HTMLInputElement>("ollama-ctx-warning").value = String(result.settings.contextWarningTokens);
+    ollamaParallelLoadedScope = scope;
+    ollamaParallelDirty = false;
     box.className = `result ${result.health?.ok ? "ok" : "off"}`;
     box.textContent = ollamaParallelLoadStatus(result);
   } catch (error) {
-    const currentScope = byId<HTMLInputElement>("ollama-parallel-scope").value.trim() || "local";
-    if (!ollamaParallelGate.current(token, scope, currentScope, false)) return;
+    if (!ollamaParallelGate.current(token, scope, ollamaParallelScope(), ollamaParallelDirty)) return;
     box.className = "result off";
-    box.textContent = `Could not load Ollama parallel settings: ${String(error)}`;
+    box.textContent = ollamaParallelErrorStatus("load", scope, error);
   }
 }
 
 async function saveOllamaParallel() {
   const box = byId("ollama-parallel-status");
-  const settings = {
-    scope: byId<HTMLInputElement>("ollama-parallel-scope").value.trim() || "local",
-    parallelSlots: Number(byId<HTMLInputElement>("ollama-parallel-slots").value),
-    maxLoadedModels: Number(byId<HTMLInputElement>("ollama-max-loaded").value),
-    contextWarningTokens: Number(byId<HTMLInputElement>("ollama-ctx-warning").value),
-  };
+  let settings;
   try {
-    const result = await desktop.saveOllamaParallel(settings);
-    ollamaParallelDirty = false;
-    box.className = `result ${result.health?.ok ? "ok" : "off"}`;
-    box.textContent = ollamaParallelSaveStatus(result);
-    await refreshOllama();
-    await renderOllamaRow();
+    settings = readOllamaParallelSettings();
   } catch (error) {
     box.className = "result off";
-    box.textContent = `Could not save Ollama parallel settings: ${String(error)}`;
+    box.textContent = ollamaParallelErrorStatus("save", ollamaParallelScope(), error);
+    return;
+  }
+  const token = ollamaParallelSaveGate.begin(settings);
+  if (token === null) {
+    box.className = "result off";
+    box.textContent = "Ollama parallel settings are already saving. Ollama was not restarted.";
+    return;
+  }
+  setOllamaParallelSaving(true);
+  let finished = false;
+  try {
+    const result = await desktop.saveOllamaParallel(settings);
+    if (!ollamaParallelResultMatches(result, settings.scope)) {
+      throw new Error(`backend returned scope ${result.scope}`);
+    }
+    const unchanged = ollamaParallelSaveGate.finish(token, readOllamaParallelSettings());
+    finished = true;
+    ollamaParallelLoadedScope = settings.scope;
+    ollamaParallelDirty = !unchanged;
+    box.className = `result ${result.health?.ok ? "ok" : "off"}`;
+    box.textContent = ollamaParallelSaveStatus(result) +
+      (unchanged ? "" : " Newer edits are unsaved.");
+    try {
+      await refreshOllama();
+      await renderOllamaRow();
+    } catch (error) {
+      box.className = "result off";
+      box.textContent += ` Status refresh failed: ${String((error as Error)?.message ?? error).replace(/^(Error:\s*)+/, "")}.`;
+    }
+  } catch (error) {
+    ollamaParallelDirty = true;
+    box.className = "result off";
+    box.textContent = ollamaParallelErrorStatus("save", settings.scope, error);
+  } finally {
+    if (!finished) {
+      try { ollamaParallelSaveGate.finish(token, readOllamaParallelSettings()); }
+      catch { ollamaParallelSaveGate.finish(token, settings); }
+    }
+    setOllamaParallelSaving(false);
   }
 }
 
 function wireSettings() {
+  wireOllamaParallel();
   desktop.onSshStatus(() => {
     void syncSshApprovalNotices();
     if (!byId("settings").hidden) void renderProviders();
