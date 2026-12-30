@@ -132,3 +132,10 @@ test("Close Folder is disabled without an open workspace on every surface", () =
   assert.match(css, /#palette-list li\.disabled/);
   assert.match(css, /\.file-menu button:hover:not\(:disabled\)/);
 });
+
+test("Ollama parallel save does not claim to restart Ollama", () => {
+  assert.ok(!index.includes("Apply and Restart"));
+  assert.ok(index.includes("Save, Restart Required"));
+  assert.ok(index.includes("Saving does not restart Ollama"));
+  assert.ok(workbench.includes("Ollama was not restarted"));
+});

@@ -4246,7 +4246,7 @@ async function saveOllamaParallel(restart: boolean) {
   try {
     const result = await desktop.saveOllamaParallel(settings, restart);
     box.className = `result ${result.health?.ok ? "ok" : "off"}`;
-    box.textContent = `${result.applied ? "Applied" : "Saved"}. ${result.restarted ? "Restarted and rediscovered." : result.restartHint ?? "Restart explicitly to apply server slots."} ${result.warning ?? ""}`;
+    box.textContent = `${result.applied ? "Applied" : "Saved"}. ${result.restarted ? "Restarted and rediscovered." : result.restartHint ?? "Saved only, Ollama was not restarted. Restart Ollama manually to apply server slots."} ${result.warning ?? ""}`;
     await refreshOllama();
     await renderOllamaRow();
   } catch (error) {

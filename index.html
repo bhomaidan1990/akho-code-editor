@@ -653,10 +653,10 @@
                       <input id="ollama-ctx-warning" name="ollama-ctx-warning" autocomplete="off" type="number" min="0" step="1024" value="32768" />
                     </label>
                     <button type="submit" class="button secondary">Apply</button>
-                    <button type="button" id="ollama-parallel-restart" class="button primary">Apply and Restart</button>
+                    <button type="button" id="ollama-parallel-restart" class="button primary">Save, Restart Required</button>
                   </form>
                   <p class="muted">
-                    Parallel slots multiply context memory. Restart is explicit and rediscovery runs after health returns.
+                    Parallel slots multiply context memory. Saving does not restart Ollama: the backend cannot restart it. Restart Ollama manually, then rediscovery refreshes status.
                   </p>
                   <div id="ollama-parallel-status" class="result"></div>
                 </div>
