@@ -3397,3 +3397,6 @@ html {
 #folder-browser-list li { padding: 8px 10px; border-radius: 6px; cursor: pointer; }
 #folder-browser-list li:hover { background: var(--accent-soft); }
 .folder-browser-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px 14px; }
+.folder-browser-pathrow { display: flex; gap: 8px; padding: 8px 16px 0; }
+.folder-browser-pathrow input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; }
+#folder-browser-list li.file-entry { cursor: default; }

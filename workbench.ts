@@ -2899,21 +2899,29 @@ async function showOpenFolder(path = "") {
     const listing = await desktop.browseFolders(path);
     folderBrowserPath = listing.path;
     folderBrowserParent = listing.parent;
-    byId("folder-browser-path").textContent =
-      listing.path || "mounted workspaces root";
+    byId("folder-browser-path").textContent = listing.path;
+    byId<HTMLInputElement>("folder-browser-input").value = listing.path;
     note.textContent =
-      "Folders under the mounted workspaces root. Click a folder to browse, double-click or Open this folder to open it. Folders outside the mount need WORKSPACES_ROOT in compose .env set to their parent, then a stack restart.";
+      (listing.warning ??
+        "Opening a folder makes it writable by the agent wherever your OS user permissions allow.") +
+      " Click a folder to browse it, double-click or Open this folder to open it. Files are shown for orientation.";
     list.replaceChildren(
       ...listing.entries.map((entry) => {
-        const item = element("li", "", entry.name);
+        const item = element(
+          "li",
+          entry.isDir ? "folder-entry" : "file-entry muted",
+          entry.isDir ? `${entry.name}/` : entry.name,
+        );
         item.title = entry.path;
-        item.onclick = () => void showOpenFolder(entry.path);
-        item.ondblclick = () => void openFolderEntry(entry.path);
+        if (entry.isDir) {
+          item.onclick = () => void showOpenFolder(entry.path);
+          item.ondblclick = () => void openFolderEntry(entry.path);
+        }
         return item;
       }),
     );
     if (!listing.entries.length) {
-      list.replaceChildren(element("li", "muted", "No subfolders here."));
+      list.replaceChildren(element("li", "muted", "Empty folder."));
     }
   } catch (error) {
     note.textContent = String((error as Error)?.message ?? error);
@@ -2922,6 +2930,15 @@ async function showOpenFolder(path = "") {
 }
 
 async function openFolderEntry(path: string) {
+  const depth = path.split("/").filter(Boolean).length;
+  if (
+    depth <= 1 &&
+    !window.confirm(
+      `Open ${path} as a workspace? The agent will be able to write wherever your OS user permissions allow, including system folders.`,
+    )
+  ) {
+    return;
+  }
   try {
     await desktop.openFolderPath(path);
     closeOverlays();
@@ -3051,7 +3068,7 @@ function renderProjectTabs(state: ProjectState) {
         `project-tab${project.id === state.activeId ? " active" : ""}`,
       );
       tab.setAttribute("role", "tab");
-      tab.title = project.path;
+      tab.title = project.hostPath ?? project.path;
       const icon = element("span", "icon");
       icon.innerHTML = folderIcon(project.name, project.id === state.activeId);
       const close = element("button", "close");
@@ -3483,6 +3500,45 @@ async function renderProviders() {
       if (ssh) row.append(status);
       return row;
     }),
+  );
+  const sshBox = byId("ssh-hosts");
+  const sshHosts = await desktop.sshHosts().catch(() => []);
+  sshBox.replaceChildren(
+    ...(sshHosts.length
+      ? [
+          element(
+            "p",
+            "hint",
+            "SSH machines from your SSH config. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only.",
+          ),
+          ...sshHosts.map((sshHost) => {
+            const row = element("div", "provider ssh-server");
+            const label = element(
+              "span",
+              "",
+              sshHost.connected
+                ? `${sshHost.host} · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
+                : `${sshHost.host} · disconnected`,
+            );
+            const toggle = element(
+              "button",
+              "button secondary small",
+              sshHost.connected ? "Disconnect" : "Connect",
+            );
+            toggle.onclick = async () => {
+              toggle.disabled = true;
+              try {
+                await desktop.connectSsh(sshHost.host, sshHost.connected);
+              } catch (error) {
+                label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
+              }
+              await renderProviders();
+            };
+            row.append(label, toggle);
+            return row;
+          }),
+        ]
+      : []),
   );
   const note = byId("config-note");
   note.hidden = info.canStoreKeys;
@@ -4356,7 +4412,7 @@ async function commandsFor(): Promise<Command[]> {
       .filter((p) => p.id === state.activeId)
       .map((p) => ({
         label: "Close Folder",
-        hint: p.path,
+        hint: p.hostPath ?? p.path,
         run: () => closeFolder(p),
       })),
     ...(inProject
@@ -4543,7 +4599,7 @@ async function commandsFor(): Promise<Command[]> {
     { label: "Home", run: () => desktop.activate(null) },
     ...state.projects.map((p) => ({
       label: `Switch to ${p.name}`,
-      hint: p.path,
+      hint: p.hostPath ?? p.path,
       run: () => desktop.activate(p.id),
     })),
     ...recent
@@ -4866,6 +4922,13 @@ async function init() {
   };
   byId("folder-browser-open").onclick = () =>
     void openFolderEntry(folderBrowserPath);
+  byId("folder-browser-go").onclick = () =>
+    void showOpenFolder(
+      byId<HTMLInputElement>("folder-browser-input").value.trim(),
+    );
+  byId<HTMLInputElement>("folder-browser-input").onkeydown = (event) => {
+    if (event.key === "Enter") byId("folder-browser-go").click();
+  };
   for (const overlay of overlays) {
     overlay.onclick = (event) => {
       if (event.target === overlay) {

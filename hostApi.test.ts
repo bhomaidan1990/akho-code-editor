@@ -130,18 +130,28 @@ Object.assign(globalThis, {
         },
       });
     }
+    if (path.endsWith("/api/ollama/health")) {
+      return reply(200, {
+        ok: true,
+        url: "http://host.docker.internal:11434",
+        models: ["live-model"],
+      });
+    }
+    if (path.endsWith("/api/secrets")) {
+      return reply(201, { ok: true, names: ["CUSTOM_X_000000_API_KEY"] });
+    }
     if (path.endsWith("/api/ssh/status")) {
       return reply(200, {
-        capability: false,
-        state: "disconnected",
-        detail: "host-side",
+        capability: true,
+        hosts: [{ host: "gpu-box", connected: false, models: [] }],
       });
     }
     if (path.endsWith("/api/ssh/connect")) {
-      return reply(501, {
-        ok: false,
-        error: "SSH tunnels stay host-side",
-        capability: "ssh.connect",
+      return reply(200, {
+        ok: true,
+        host: "gpu-box",
+        connected: true,
+        models: ["remote-model"],
       });
     }
     if (path.includes("/binary?path=")) {
@@ -232,7 +242,8 @@ test("empty stored ollama URL falls back instead of Invalid URL", async () => {
   local.setItem("akho.ollamaUrl", "");
   const host = createHostApi();
   const info = await host.settings();
-  assert.equal(info.ollamaUrl, "http://127.0.0.1:11434");
+  assert.equal(info.ollamaUrl, "http://host.docker.internal:11434");
+  assert.equal(info.canStoreKeys, true);
   await assert.rejects(host.setOllama(""), /valid http/);
   local.removeItem("akho.ollamaUrl");
 });
@@ -251,23 +262,45 @@ test("ollamaStatus probes backend testCustomProvider at /v1", async () => {
   assert.deepEqual(status.models, ["a", "b"]);
 });
 
-test("saveProvider refuses plaintext key without sending it", async () => {
+test("saveProvider stores cloud key in backend secret store, config gets only a reference", async () => {
   sent.length = 0;
+  fetchCalls.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/addCustomProviderModel"
+      ? { added: true, name: msg.data.name, hasKey: true }
+      : undefined;
   const host = createHostApi();
-  await assert.rejects(
-    host.saveProvider({
-      provider: "openai",
-      title: "X",
-      models: ["m"],
-      apiBase: "https://api.example.com/v1",
-      apiKey: "sk-secret",
-    }),
-    /secret store|plaintext/i,
-  );
+  const result = await host.saveProvider({
+    provider: "openai",
+    title: "X",
+    models: ["m"],
+    apiBase: "https://api.example.com/v1",
+    apiKey: "sk-secret",
+  });
+  assert.equal(result.hasKey, true);
   assert.equal(JSON.stringify(sent).includes("sk-secret"), false);
+  assert.ok(JSON.stringify(sent).includes("secrets.CUSTOM_X_"));
+  assert.ok(
+    fetchCalls.some(
+      (call) =>
+        call.path.endsWith("/api/secrets") &&
+        String(call.body).includes("sk-secret"),
+    ),
+  );
+});
+
+test("ollamaStatus without address uses backend live discovery, ssh hosts publish no models while disconnected", async () => {
+  const host = createHostApi();
+  const status = await host.ollamaStatus();
+  assert.equal(status.url, "http://host.docker.internal:11434");
+  assert.deepEqual(status.models, ["live-model"]);
+  assert.deepEqual(await host.sshHosts(), [
+    { host: "gpu-box", connected: false, models: [] },
+  ]);
 });
 
 test("saveProvider without key adds custom provider model", async () => {
+  sent.length = 0;
   responder = (msg) =>
     msg.messageType === "config/addCustomProviderModel"
       ? { added: true, name: msg.data.name, hasKey: false }
@@ -378,20 +411,16 @@ test("shell argv wires start poll cancel, raw shell is deferred 501", async () =
   );
 });
 
-test("ssh connect is deferred 501, disconnect is a no-op status check", async () => {
+test("ssh connect tunnels on explicit request and disconnects", async () => {
+  fetchCalls.length = 0;
   const host = createHostApi();
-  await assert.rejects(
-    host.setSshConnected("x", true),
-    /ssh\.connect deferred \(501\).*host-side/,
-  );
-  await host.setSshConnected("x", false);
-  await assert.rejects(
-    host.saveProvider({
-      provider: "ollama",
-      title: "SSH",
-      models: [],
-      ssh: { mode: "existing", localPort: 11435 },
-    }),
-    /ssh provider.*host-side/i,
-  );
+  await host.setSshConnected("gpu-box", true);
+  await host.setSshConnected("gpu-box", false);
+  const bodies = fetchCalls
+    .filter((c) => c.path.endsWith("/api/ssh/connect"))
+    .map((c) => JSON.parse(c.body));
+  assert.deepEqual(bodies, [
+    { host: "gpu-box", disconnect: false },
+    { host: "gpu-box", disconnect: true },
+  ]);
 });

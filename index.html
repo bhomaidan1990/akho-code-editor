@@ -346,7 +346,7 @@
           </div>
           <div id="mcp-notices" aria-live="polite"></div>
         </main>
-        <aside id="chat-slot" aria-label="Agent workspace"><iframe id="chat-frame" title="Akho chat" src="/chat/" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="focus-without-user-activation" referrerpolicy="no-referrer"></iframe></aside>
+        <aside id="chat-slot" aria-label="Agent workspace"><iframe id="chat-frame" title="Akho chat" src="/chat/" allow="focus-without-user-activation" referrerpolicy="no-referrer"></iframe></aside>
       </div>
       <section id="bottom-panel" aria-label="Panel">
         <div class="panel-head">
@@ -676,6 +676,7 @@
                 <div id="server-list" class="server-list">
                   <div id="ollama-row" class="server-row"></div>
                   <div id="provider-list" class="provider-list"></div>
+                  <div id="ssh-hosts" class="provider-list"></div>
                 </div>
                 <div id="ollama-edit" hidden>
                   <p class="muted">
@@ -1041,6 +1042,10 @@
           <span id="folder-browser-path" class="hint"></span>
         </div>
         <p id="folder-browser-note" class="folder-browser-note"></p>
+        <div class="folder-browser-pathrow">
+          <input id="folder-browser-input" type="text" spellcheck="false" aria-label="Host folder path" placeholder="/home/you/project" />
+          <button type="button" id="folder-browser-go" class="button secondary">Go</button>
+        </div>
         <ul id="folder-browser-list" role="listbox"></ul>
         <div class="folder-browser-actions">
           <button type="button" id="folder-browser-up" class="button secondary">Up</button>

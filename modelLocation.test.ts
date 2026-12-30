@@ -13,6 +13,15 @@ test("sidebar model location: local, ssh, remote and cloud are distinct", () => 
   assert.equal(
     sidebarModelLocation(
       "ollama",
+      "http://host.docker.internal:11434",
+      ollamaUrl,
+      labels,
+    ).kind,
+    "local",
+  );
+  assert.equal(
+    sidebarModelLocation(
+      "ollama",
       "http://localhost:11435",
       ollamaUrl,
       labels,

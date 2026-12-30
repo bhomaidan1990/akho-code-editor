@@ -75,12 +75,20 @@ export interface FolderListing {
   root: string;
   path: string;
   parent: string | null;
-  entries: { name: string; path: string }[];
+  warning?: string;
+  entries: { name: string; path: string; isDir: boolean }[];
+}
+
+export interface SshHostInfo {
+  host: string;
+  connected: boolean;
+  models: string[];
 }
 
 export interface ProjectInfo {
   id: string;
   path: string;
+  hostPath?: string;
   name: string;
 }
 
@@ -330,6 +338,8 @@ export interface HostApi {
   closeProject(id: string): Promise<void>;
   openFolder(): Promise<void>;
   browseFolders(path?: string): Promise<FolderListing>;
+  sshHosts(): Promise<SshHostInfo[]>;
+  connectSsh(host: string, disconnect?: boolean): Promise<SshHostInfo>;
   openFolderPath(path: string): Promise<void>;
   openRecent(path: string): Promise<void>;
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
@@ -569,15 +579,20 @@ export function createHostApi(): HostApi {
 
   function connectSocket() {
     if (!activeId || socketWorkspace === activeId) return;
-    socket?.close();
+    const previous = socket;
+    if (previous?.readyState === WebSocket.OPEN) previous.close();
+    else if (previous && previous.readyState === WebSocket.CONNECTING) {
+      previous.onopen = () => previous.close();
+    }
     socketWorkspace = activeId;
     const base = backendUrl
       ? backendUrl.replace(/^http/, "ws")
       : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
-    socket = new WebSocket(
+    const current = new WebSocket(
       `${base}/ws?workspace=${encodeURIComponent(activeId)}`,
     );
-    socket.onmessage = (event) => {
+    socket = current;
+    current.onmessage = (event) => {
       let msg: any;
       try {
         msg = JSON.parse(String(event.data));
@@ -631,8 +646,9 @@ export function createHostApi(): HostApi {
         }
       }
     };
-    socket.onclose = () => {
-      if (socketWorkspace === activeId) socketWorkspace = "";
+    current.onclose = () => {
+      if (socket !== current) return;
+      socketWorkspace = "";
       for (const waiter of pending.values()) {
         waiter.reject(new Error("akho-backend WebSocket closed"));
       }
@@ -685,7 +701,11 @@ export function createHostApi(): HostApi {
     async info() {
       await loadWorkspaces();
       const workspace = activeWorkspace();
-      return { path: workspace.path, name: workspace.name, branch: "" };
+      return {
+        path: workspace.hostPath ?? workspace.path,
+        name: workspace.name,
+        branch: "",
+      };
     },
     async list(dir) {
       const body = await api(
@@ -835,8 +855,11 @@ export function createHostApi(): HostApi {
         "chat-frame",
       ) as HTMLIFrameElement | null;
       if (frame && id) {
-        const src = `/chat/?workspace=${encodeURIComponent(id)}`;
-        if (!frame.src.endsWith(src)) frame.src = src;
+        localStorage.setItem("akho.activeWorkspace", id);
+        frame.contentWindow?.postMessage(
+          { type: "akho/workspace", workspaceId: id },
+          location.origin,
+        );
       }
       if (id) {
         closed.delete(id);
@@ -863,9 +886,19 @@ export function createHostApi(): HostApi {
       await loadWorkspaces();
       await host.activate(body.workspace.id);
     },
+    async sshHosts() {
+      const body = await api("/api/ssh/status");
+      return body.hosts ?? [];
+    },
+    async connectSsh(host, disconnect = false) {
+      return api("/api/ssh/connect", {
+        method: "POST",
+        body: JSON.stringify({ host, disconnect }),
+      });
+    },
     async openFolder() {
       const path = window.prompt(
-        "Folder under the mounted workspaces root, for example cont_dev",
+        "Absolute folder path on the host, for example /home/you/project",
       );
       if (!path) return;
       await host.openFolderPath(path.trim());
@@ -881,15 +914,30 @@ export function createHostApi(): HostApi {
     async recent() {
       await loadWorkspaces();
       return workspaces
-        .filter((w) => !forgotten.has(w.path))
-        .map((w) => ({ path: w.path, name: w.name, exists: true }));
+        .filter((w) => !forgotten.has(w.hostPath ?? w.path))
+        .map((w) => ({
+          path: w.hostPath ?? w.path,
+          name: w.name,
+          exists: true,
+        }));
     },
     async forgetRecent(path) {
       forgotten.add(path);
       localStorage.setItem("akho.forgotten", JSON.stringify([...forgotten]));
     },
     async ollamaStatus(url) {
-      const target = url?.trim() || storedOllamaUrl();
+      if (!url?.trim()) {
+        try {
+          const body = await api("/api/ollama/health");
+          return {
+            url: body.url ?? storedOllamaUrl(),
+            models: body.ok ? (body.models ?? []) : null,
+          };
+        } catch {
+          return { url: storedOllamaUrl(), models: null };
+        }
+      }
+      const target = url.trim();
       try {
         const result = await requestEnvelope("config/testCustomProvider", {
           apiBase: ollamaBase(target),
@@ -907,10 +955,11 @@ export function createHostApi(): HostApi {
         "config/listCustomProviderModels",
         undefined,
       );
+      const health = await api("/api/ollama/health").catch(() => null);
       return {
-        ollamaUrl: storedOllamaUrl(),
+        ollamaUrl: health?.url ?? storedOllamaUrl(),
         configPath: "akho-backend server-side config",
-        canStoreKeys: false,
+        canStoreKeys: true,
         providers: (entries ?? []).map((entry) => ({
           id: providerId(entry),
           provider: "openai",
@@ -938,20 +987,15 @@ export function createHostApi(): HostApi {
     },
     async saveProvider(input: any) {
       if (input?.ssh) {
-        const caps = await capabilities();
-        return unavailable(
-          "ssh provider",
-          caps?.ssh?.reason ??
-            "SSH tunnels stay host-side; the backend holds no user SSH keys",
-        );
-      }
-      if (input?.apiKey) {
-        throw new Error(
-          "provider key not saved: akho-backend has no secret store " +
-            "endpoint, and plaintext keys are refused rather than " +
-            "written to config. Supply the key via a backend " +
-            "environment secret reference instead.",
-        );
+        const sshHostName = String(input.ssh.host ?? input.title ?? "").trim();
+        const result = await host.connectSsh(sshHostName);
+        return {
+          hasKey: false,
+          persisted: true,
+          warning: result.connected
+            ? `SSH tunnel connected, ${result.models.length} models discovered live.`
+            : "SSH host saved disconnected, no models published.",
+        };
       }
       const models = (input?.models ?? [])
         .map((m: string) => String(m).trim())
@@ -982,6 +1026,27 @@ export function createHostApi(): HostApi {
       }
       const name = String(input?.title ?? "Custom provider").trim();
       const original = input?.id ? parseProviderId(input.id) : undefined;
+      let secretName: string | undefined;
+      let secretRef: string | undefined;
+      if (input?.apiKey) {
+        const slug =
+          name
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .replace(/^_+|_+$/g, "")
+            .slice(0, 40) || "PROVIDER";
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < apiBase.length; i++) {
+          hash ^= apiBase.charCodeAt(i);
+          hash = Math.imul(hash, 0x01000193) >>> 0;
+        }
+        secretName = `CUSTOM_${slug}_${hash.toString(16).toUpperCase().padStart(8, "0").slice(0, 6)}_API_KEY`;
+        secretRef = `\${{ secrets.${secretName} }}`;
+        await api("/api/secrets", {
+          method: "POST",
+          body: JSON.stringify({ name: secretName, value: input.apiKey }),
+        });
+      }
       for (const [index, model] of models.entries()) {
         const result =
           original && index === 0
@@ -994,12 +1059,14 @@ export function createHostApi(): HostApi {
                 name,
                 apiBase,
                 model,
+                ...(secretName ? { secretName, secretRef } : {}),
                 clearKey: Boolean(input?.clearKey) || undefined,
               })
             : await requestEnvelope("config/addCustomProviderModel", {
                 name,
                 apiBase,
                 model,
+                ...(secretName ? { secretName, secretRef } : {}),
               });
         if (
           result?.error ||
@@ -1009,7 +1076,7 @@ export function createHostApi(): HostApi {
           throw new Error(result.error ?? "backend refused the provider");
         }
       }
-      return { hasKey: false, persisted: true };
+      return { hasKey: Boolean(secretName), persisted: true };
     },
     async removeProvider(id) {
       const entry = parseProviderId(id);
@@ -1036,12 +1103,8 @@ export function createHostApi(): HostApi {
             detail: result?.error?.message ?? "provider test failed",
           };
     },
-    async setSshConnected(_id, connected) {
-      if (!connected) {
-        const status = await api("/api/ssh/status").catch(() => null);
-        if (status && status.capability === false) return;
-      }
-      await api("/api/ssh/connect", { method: "POST", body: "{}" });
+    async setSshConnected(id, connected) {
+      await host.connectSsh(id, !connected);
     },
     onSshStatus(handler) {
       handlers.sshStatus.push(handler);
