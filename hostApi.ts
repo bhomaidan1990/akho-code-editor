@@ -841,7 +841,26 @@ export function createHostApi(): HostApi {
     fileEdited(_projectId, edit) {
       sendEnvelope("files/smallEdit", edit);
     },
-    layout() {},
+    layout(bounds: { x: number; y: number; width: number; height: number }) {
+      const frame = document.getElementById(
+        "chat-frame",
+      ) as HTMLIFrameElement | null;
+      const settings = document.getElementById("settings-main");
+      if (!frame) return;
+      if (settings?.dataset.tab) {
+        Object.assign(frame.style, {
+          position: "fixed",
+          left: bounds.x + "px",
+          top: bounds.y + "px",
+          width: bounds.width + "px",
+          height: bounds.height + "px",
+          zIndex: "60",
+          visibility: "",
+        });
+      } else {
+        frame.removeAttribute("style");
+      }
+    },
     setChatVisible(visible) {
       const frame = document.getElementById(
         "chat-frame",
