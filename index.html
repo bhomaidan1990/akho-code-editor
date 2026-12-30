@@ -635,6 +635,30 @@
                     <button type="submit" class="button primary">Save</button>
                   </form>
                   <div id="ollama-result" class="result"></div>
+                  <form id="ollama-parallel-form" class="row">
+                    <label>
+                      Device or endpoint
+                      <input id="ollama-parallel-scope" name="ollama-parallel-scope" autocomplete="off" type="text" value="local" />
+                    </label>
+                    <label>
+                      Parallel slots
+                      <input id="ollama-parallel-slots" name="ollama-parallel-slots" autocomplete="off" type="number" min="1" max="16" value="1" />
+                    </label>
+                    <label>
+                      Max loaded models
+                      <input id="ollama-max-loaded" name="ollama-max-loaded" autocomplete="off" type="number" min="1" max="8" value="1" />
+                    </label>
+                    <label>
+                      Context warning tokens
+                      <input id="ollama-ctx-warning" name="ollama-ctx-warning" autocomplete="off" type="number" min="0" step="1024" value="32768" />
+                    </label>
+                    <button type="submit" class="button secondary">Apply</button>
+                    <button type="button" id="ollama-parallel-restart" class="button primary">Apply and Restart</button>
+                  </form>
+                  <p class="muted">
+                    Parallel slots multiply context memory. Restart is explicit and rediscovery runs after health returns.
+                  </p>
+                  <div id="ollama-parallel-status" class="result"></div>
                 </div>
                 <div id="config-note" class="note" hidden></div>
                 <div id="plaintext-secrets" class="note" hidden></div>

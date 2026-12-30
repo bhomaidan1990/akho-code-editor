@@ -3614,6 +3614,14 @@ function resetProviderForm() {
   byId<HTMLInputElement>("provider-key").placeholder = "sk-...";
   byId<HTMLInputElement>("provider-key").disabled = false;
   byId("provider-clear-key-label").hidden = true;
+  byId<HTMLFormElement>("ollama-parallel-form").onsubmit = async (event) => {
+    event.preventDefault();
+    await saveOllamaParallel(false);
+  };
+  byId("ollama-parallel-restart").onclick = () => void saveOllamaParallel(true);
+  byId<HTMLInputElement>("ollama-parallel-scope").onchange = () =>
+    void loadOllamaParallel();
+  void loadOllamaParallel();
   const kind = byId<HTMLSelectElement>("provider-kind");
   kind.value = "ollama";
   kind.dispatchEvent(new Event("change"));
@@ -4209,6 +4217,42 @@ function showOllamaResult(result: { url: string; models: string[] | null }) {
   box.textContent = result.models
     ? `Reached ${result.url}: ${result.models.length} model${result.models.length === 1 ? "" : "s"} (${result.models.slice(0, 4).join(", ")}${result.models.length > 4 ? ", ..." : ""})`
     : `Nothing answers at ${result.url}.`;
+}
+
+async function loadOllamaParallel() {
+  const scope = byId<HTMLInputElement>("ollama-parallel-scope").value || "local";
+  const box = byId("ollama-parallel-status");
+  try {
+    const result = await desktop.ollamaParallel(scope);
+    byId<HTMLInputElement>("ollama-parallel-slots").value = String(result.settings.parallelSlots);
+    byId<HTMLInputElement>("ollama-max-loaded").value = String(result.settings.maxLoadedModels);
+    byId<HTMLInputElement>("ollama-ctx-warning").value = String(result.settings.contextWarningTokens);
+    box.className = `result ${result.health?.ok ? "ok" : "off"}`;
+    box.textContent = `${result.scope}: ${result.health?.ok ? "healthy" : "offline"}, ${result.health?.models?.length ?? 0} models, ${result.health?.loaded?.length ?? 0} loaded. ${result.warning ?? ""}`;
+  } catch (error) {
+    box.className = "result off";
+    box.textContent = String(error);
+  }
+}
+
+async function saveOllamaParallel(restart: boolean) {
+  const box = byId("ollama-parallel-status");
+  const settings = {
+    scope: byId<HTMLInputElement>("ollama-parallel-scope").value || "local",
+    parallelSlots: Number(byId<HTMLInputElement>("ollama-parallel-slots").value),
+    maxLoadedModels: Number(byId<HTMLInputElement>("ollama-max-loaded").value),
+    contextWarningTokens: Number(byId<HTMLInputElement>("ollama-ctx-warning").value),
+  };
+  try {
+    const result = await desktop.saveOllamaParallel(settings, restart);
+    box.className = `result ${result.health?.ok ? "ok" : "off"}`;
+    box.textContent = `${result.applied ? "Applied" : "Saved"}. ${result.restarted ? "Restarted and rediscovered." : result.restartHint ?? "Restart explicitly to apply server slots."} ${result.warning ?? ""}`;
+    await refreshOllama();
+    await renderOllamaRow();
+  } catch (error) {
+    box.className = "result off";
+    box.textContent = String(error);
+  }
 }
 
 function wireSettings() {

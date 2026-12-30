@@ -368,6 +368,8 @@ export interface HostApi {
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
   forgetRecent(path: string): Promise<void>;
   ollamaStatus(url?: string): Promise<{ url: string; models: string[] | null }>;
+  ollamaParallel(scope: string): Promise<any>;
+  saveOllamaParallel(settings: any, restart: boolean): Promise<any>;
   settings(): Promise<SettingsInfo>;
   toggleTheme(): Promise<void>;
   setOllama(url: string): Promise<void>;
@@ -1166,6 +1168,15 @@ export function createHostApi(): HostApi {
       } catch {
         return { url: target, models: null };
       }
+    },
+    async ollamaParallel(scope) {
+      return api(`/api/ollama/parallel?scope=${encodeURIComponent(scope)}`);
+    },
+    async saveOllamaParallel(settings, restart) {
+      return api("/api/ollama/parallel", {
+        method: "POST",
+        body: JSON.stringify({ ...settings, restart }),
+      });
     },
     async settings() {
       const entries: CustomProviderModel[] = await requestEnvelope(
