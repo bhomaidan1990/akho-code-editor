@@ -363,8 +363,8 @@ export interface HostApi {
       save?: boolean;
     },
   ): Promise<SshHostInfo>;
-  openFolderPath(path: string): Promise<void>;
-  openRecent(path: string): Promise<void>;
+  openFolderPath(path: string): Promise<ProjectInfo>;
+  openRecent(path: string): Promise<ProjectInfo>;
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
   forgetRecent(path: string): Promise<void>;
   ollamaStatus(url?: string): Promise<{ url: string; models: string[] | null }>;
@@ -455,12 +455,18 @@ export function createHostApi(): HostApi {
   let activeId: string | null = noActiveWorkspace
     ? null
     : localStorage.getItem("akho.activeWorkspace");
-  const closed = new Set<string>(
-    JSON.parse(localStorage.getItem("akho.closedWorkspaces") ?? "[]"),
-  );
-  const forgotten = new Set<string>(
-    JSON.parse(localStorage.getItem("akho.forgotten") ?? "[]"),
-  );
+  let recentFolders: { path: string; name: string }[] = [];
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem("akho.recentFolders") ?? "[]",
+    );
+    if (Array.isArray(saved)) {
+      recentFolders = saved.filter(
+        (entry) =>
+          typeof entry?.path === "string" && typeof entry?.name === "string",
+      );
+    }
+  } catch {}
   const handlers = {
     filesChanged: [] as Handler<string>[],
     projects: [] as Handler<ProjectState>[],
@@ -572,7 +578,11 @@ export function createHostApi(): HostApi {
     return stored;
   }
 
-  async function api(path: string, init: RequestInit = {}): Promise<any> {
+  async function api(
+    path: string,
+    init: RequestInit = {},
+    retried = false,
+  ): Promise<any> {
     const response = await fetch(`${backendUrl}${path}`, {
       ...init,
       headers: {
@@ -583,6 +593,21 @@ export function createHostApi(): HostApi {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = body.error ?? `backend ${response.status}`;
+      const stale = path.match(/^\/api\/workspaces\/([^/]+)\//);
+      if (!retried && response.status === 404 && detail === "unknown workspace" && stale) {
+        const previous = decodeURIComponent(stale[1]);
+        await loadWorkspaces().catch(() => undefined);
+        if (activeId && activeId !== previous) {
+          return api(
+            path.replace(
+              `/api/workspaces/${stale[1]}/`,
+              `/api/workspaces/${encodeURIComponent(activeId)}/`,
+            ),
+            init,
+            true,
+          );
+        }
+      }
       throw new Error(
         body.capability
           ? `${body.capability} deferred (501): ${detail}`
@@ -593,10 +618,27 @@ export function createHostApi(): HostApi {
   }
 
   function state(): ProjectState {
-    return {
-      activeId,
-      projects: workspaces.filter((w) => !closed.has(w.id)),
-    };
+    const active = workspaces.find((w) => w.id === activeId);
+    return { activeId, projects: active ? [active] : [] };
+  }
+
+  function rememberRecent(entry: ProjectInfo) {
+    const path = entry.displayPath ?? entry.hostPath ?? entry.path;
+    recentFolders = [
+      { path, name: entry.name },
+      ...recentFolders.filter((recent) => recent.path !== path),
+    ].slice(0, 12);
+    localStorage.setItem("akho.recentFolders", JSON.stringify(recentFolders));
+  }
+
+  function reloadChatFrame(id: string | null) {
+    const frame = document.getElementById(
+      "chat-frame",
+    ) as HTMLIFrameElement | null;
+    if (!frame) return;
+    frame.src = id
+      ? `/chat/?workspace=${encodeURIComponent(id)}&reload=${Date.now()}`
+      : "about:blank";
   }
 
   function notifyProjects() {
@@ -702,10 +744,8 @@ export function createHostApi(): HostApi {
   }
 
   function persistWorkspaceSelection() {
-    localStorage.setItem(
-      "akho.closedWorkspaces",
-      JSON.stringify([...closed]),
-    );
+    localStorage.removeItem("akho.closedWorkspaces");
+    localStorage.removeItem("akho.forgotten");
     if (activeId) {
       localStorage.setItem("akho.activeWorkspace", activeId);
       localStorage.removeItem("akho.noActiveWorkspace");
@@ -717,25 +757,34 @@ export function createHostApi(): HostApi {
 
   async function loadWorkspaces(): Promise<ProjectState> {
     const body = await api("/api/workspaces");
-    workspaces = body.workspaces ?? [];
-    const open = workspaces.filter((w) => !closed.has(w.id));
-    if (!open.some((w) => w.id === activeId)) {
-      activeId = noActiveWorkspace ? null : (open[0]?.id ?? null);
-    }
+    const listed: ProjectInfo[] = body.workspaces ?? [];
+    const current =
+      listed.find((entry) => entry.id === activeId) ??
+      listed[listed.length - 1];
+    workspaces = current ? [current] : [];
+    activeId = noActiveWorkspace ? null : (current?.id ?? null);
     noActiveWorkspace = !activeId;
     persistWorkspaceSelection();
-    if (activeId && !chatFrameReloaded) {
+    if (current && activeId) rememberRecent(current);
+    if (!chatFrameReloaded) {
       chatFrameReloaded = true;
-      const frame = document.getElementById(
-        "chat-frame",
-      ) as HTMLIFrameElement | null;
-      if (frame) {
-        frame.src = `/chat/?workspace=${encodeURIComponent(activeId)}&reload=${Date.now()}`;
-      }
+      reloadChatFrame(activeId);
     }
     connectSocket();
     installSshBridge();
     return state();
+  }
+
+  async function replaceFolder(path: string): Promise<ProjectInfo> {
+    const body = await api("/api/workspaces", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+    const entry = body.workspace as ProjectInfo;
+    workspaces = [entry];
+    rememberRecent(entry);
+    await host.activate(entry.id);
+    return entry;
   }
 
   function installSshBridge() {
@@ -1005,7 +1054,6 @@ export function createHostApi(): HostApi {
         { type: "akho/chat", messageType, data },
         location.origin,
       );
-      sendEnvelope(messageType, data);
     },
     settleDiff(accept, settle) {
       sendEnvelope("desktop/settleReview", { accept, ...settle });
@@ -1015,42 +1063,39 @@ export function createHostApi(): HostApi {
     },
     projects: loadWorkspaces,
     async activate(id) {
+      if (id && !workspaces.some((entry) => entry.id === id)) {
+        await loadWorkspaces();
+      }
+      if (id && !workspaces.some((entry) => entry.id === id)) return;
+      const changed = activeId !== id;
       activeId = id;
       noActiveWorkspace = !id;
-      if (id) closed.delete(id);
       persistWorkspaceSelection();
-      const frame = document.getElementById(
-        "chat-frame",
-      ) as HTMLIFrameElement | null;
-      if (frame && id) {
-        frame.contentWindow?.postMessage(
-          { type: "akho/workspace", workspaceId: id },
-          location.origin,
-        );
+      if (id) {
+        connectSocket();
+        if (changed) reloadChatFrame(id);
       }
-      if (id) connectSocket();
       notifyProjects();
     },
     async closeProject(id) {
-      closed.add(id);
-      if (activeId === id) {
-        activeId = workspaces.find((w) => !closed.has(w.id))?.id ?? null;
+      if (activeId !== id && !workspaces.some((entry) => entry.id === id)) {
+        return;
       }
-      noActiveWorkspace = !activeId;
+      await api("/api/workspaces", { method: "DELETE" });
+      workspaces = [];
+      activeId = null;
+      noActiveWorkspace = true;
       persistWorkspaceSelection();
+      socket?.close();
+      socket = undefined;
+      socketWorkspace = "";
+      reloadChatFrame(null);
       notifyProjects();
     },
     async browseFolders(path = "") {
       return api(`/api/folders?path=${encodeURIComponent(path)}`);
     },
-    async openFolderPath(path) {
-      const body = await api("/api/workspaces", {
-        method: "POST",
-        body: JSON.stringify({ path }),
-      });
-      await loadWorkspaces();
-      await host.activate(body.workspace.id);
-    },
+    openFolderPath: replaceFolder,
     async sshHosts() {
       const body = await api("/api/ssh/status");
       return body.hosts ?? [];
@@ -1078,27 +1123,16 @@ export function createHostApi(): HostApi {
       if (!path) return;
       await host.openFolderPath(path.trim());
     },
-    async openRecent(path) {
-      const body = await api("/api/workspaces", {
-        method: "POST",
-        body: JSON.stringify({ path }),
-      });
-      await loadWorkspaces();
-      await host.activate(body.workspace.id);
-    },
+    openRecent: replaceFolder,
     async recent() {
-      await loadWorkspaces();
-      return workspaces
-        .filter((w) => !forgotten.has(w.displayPath ?? w.hostPath ?? w.path))
-        .map((w) => ({
-          path: w.displayPath ?? w.hostPath ?? w.path,
-          name: w.name,
-          exists: true,
-        }));
+      return recentFolders.map((entry) => ({ ...entry, exists: true }));
     },
     async forgetRecent(path) {
-      forgotten.add(path);
-      localStorage.setItem("akho.forgotten", JSON.stringify([...forgotten]));
+      recentFolders = recentFolders.filter((entry) => entry.path !== path);
+      localStorage.setItem(
+        "akho.recentFolders",
+        JSON.stringify(recentFolders),
+      );
     },
     async ollamaStatus(url) {
       if (!url?.trim()) {
@@ -1429,7 +1463,13 @@ export function createHostApi(): HostApi {
       throw new Error("shell.raw: backend accepted raw shell unexpectedly");
     },
     async terminalCreate(cols, rows) {
-      return api(`/api/workspaces/${await workspaceId()}/terminal`, {
+      let id: string;
+      try {
+        id = await workspaceId();
+      } catch {
+        id = (await replaceFolder("")).id;
+      }
+      return api(`/api/workspaces/${id}/terminal`, {
         method: "POST",
         body: JSON.stringify({ cols, rows }),
       });
