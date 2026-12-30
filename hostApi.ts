@@ -81,8 +81,15 @@ export interface FolderListing {
 
 export interface SshHostInfo {
   host: string;
+  user?: string;
+  sshPort?: number;
+  remotePort?: number;
+  source?: string;
   connected: boolean;
   models: string[];
+  ollamaUrl?: string;
+  approvalUrl?: string;
+  error?: string;
 }
 
 export interface ProjectInfo {
@@ -339,7 +346,16 @@ export interface HostApi {
   openFolder(): Promise<void>;
   browseFolders(path?: string): Promise<FolderListing>;
   sshHosts(): Promise<SshHostInfo[]>;
-  connectSsh(host: string, disconnect?: boolean): Promise<SshHostInfo>;
+  connectSsh(
+    host: string,
+    disconnect?: boolean,
+    machine?: {
+      user?: string;
+      sshPort?: number;
+      remotePort?: number;
+      save?: boolean;
+    },
+  ): Promise<SshHostInfo>;
   openFolderPath(path: string): Promise<void>;
   openRecent(path: string): Promise<void>;
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
@@ -890,11 +906,19 @@ export function createHostApi(): HostApi {
       const body = await api("/api/ssh/status");
       return body.hosts ?? [];
     },
-    async connectSsh(host, disconnect = false) {
-      return api("/api/ssh/connect", {
+    async connectSsh(host, disconnect = false, machine) {
+      const response = await fetch(`${backendUrl}/api/ssh/connect`, {
         method: "POST",
-        body: JSON.stringify({ host, disconnect }),
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ host, disconnect, ...machine }),
       });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok && !body?.approvalUrl) {
+        throw new Error(
+          body?.error ?? `SSH connect failed (${response.status})`,
+        );
+      }
+      return body;
     },
     async openFolder() {
       const path = window.prompt(
@@ -987,14 +1011,57 @@ export function createHostApi(): HostApi {
     },
     async saveProvider(input: any) {
       if (input?.ssh) {
-        const sshHostName = String(input.ssh.host ?? input.title ?? "").trim();
-        const result = await host.connectSsh(sshHostName);
+        const ssh = input.ssh;
+        const hostName = String(ssh.host ?? "").trim();
+        const result = await host.connectSsh(hostName, false, {
+          user: ssh.user ? String(ssh.user) : undefined,
+          sshPort: ssh.sshPort ? Number(ssh.sshPort) : undefined,
+          remotePort: ssh.remotePort ? Number(ssh.remotePort) : undefined,
+          save: true,
+        });
+        if (result.approvalUrl) {
+          return {
+            hasKey: false,
+            persisted: true,
+            warning: `Tailscale check approval needed: ${result.approvalUrl} Approve it, then click Connect for ${hostName}.`,
+          };
+        }
+        if (!result.connected || !result.ollamaUrl) {
+          throw new Error(result.error ?? `SSH connect to ${hostName} failed`);
+        }
+        const title = String(input.title ?? hostName).trim() || hostName;
+        const apiBase = ollamaBase(result.ollamaUrl);
+        const existing: CustomProviderModel[] =
+          (await requestEnvelope(
+            "config/listCustomProviderModels",
+            undefined,
+          ).catch(() => [])) ?? [];
+        for (const model of result.models) {
+          if (
+            existing.some(
+              (entry) =>
+                entry.name === title &&
+                entry.model === model &&
+                entry.apiBase === apiBase,
+            )
+          ) {
+            continue;
+          }
+          const added = await requestEnvelope("config/addCustomProviderModel", {
+            name: title,
+            apiBase,
+            model,
+          });
+          if (added?.error || added?.added === false) {
+            throw new Error(
+              added.error ?? `backend refused SSH model ${model}`,
+            );
+          }
+        }
         return {
           hasKey: false,
           persisted: true,
-          warning: result.connected
-            ? `SSH tunnel connected, ${result.models.length} models discovered live.`
-            : "SSH host saved disconnected, no models published.",
+          warning: `SSH tunnel connected, ${result.models.length} models discovered live from ${hostName}.`,
         };
       }
       const models = (input?.models ?? [])

@@ -2295,7 +2295,9 @@ const modelPlaceholders: Record<string, string> = {
 };
 
 const tree = byId("tree");
-const overlays = ["settings", "palette", "folder-browser"].map((id) => byId(id));
+const overlays = ["settings", "palette", "folder-browser"].map((id) =>
+  byId(id),
+);
 
 let modelState: ModelState | undefined;
 
@@ -3509,7 +3511,7 @@ async function renderProviders() {
           element(
             "p",
             "hint",
-            "SSH machines from your SSH config. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only.",
+            "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only. Add a machine with Ollama via SSH above.",
           ),
           ...sshHosts.map((sshHost) => {
             const row = element("div", "provider ssh-server");
@@ -3517,8 +3519,8 @@ async function renderProviders() {
               "span",
               "",
               sshHost.connected
-                ? `${sshHost.host} · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
-                : `${sshHost.host} · disconnected`,
+                ? `${sshHost.user ? `${sshHost.user}@` : ""}${sshHost.host} · ${sshHost.models.length} models: ${sshHost.models.join(", ")}`
+                : `${sshHost.user ? `${sshHost.user}@` : ""}${sshHost.host} · disconnected`,
             );
             const toggle = element(
               "button",
@@ -3528,7 +3530,38 @@ async function renderProviders() {
             toggle.onclick = async () => {
               toggle.disabled = true;
               try {
-                await desktop.connectSsh(sshHost.host, sshHost.connected);
+                const result = await desktop.connectSsh(
+                  sshHost.host,
+                  sshHost.connected,
+                  {
+                    user: sshHost.user,
+                    sshPort: sshHost.sshPort,
+                    remotePort: sshHost.remotePort,
+                  },
+                );
+                if (result.approvalUrl) {
+                  label.textContent = `Tailscale check approval needed for ${sshHost.host}: `;
+                  const link = element("a", "", result.approvalUrl);
+                  link.href = result.approvalUrl;
+                  link.target = "_blank";
+                  link.rel = "noreferrer";
+                  label.append(link, " Approve it, then click Connect again.");
+                  toggle.disabled = false;
+                  return;
+                }
+                if (result.connected && result.ollamaUrl) {
+                  await desktop.saveProvider({
+                    title: sshHost.host,
+                    ssh: {
+                      mode: "managed",
+                      host: sshHost.host,
+                      user: sshHost.user,
+                      sshPort: sshHost.sshPort,
+                      remotePort: sshHost.remotePort ?? 11434,
+                      autoConnect: false,
+                    },
+                  });
+                }
               } catch (error) {
                 label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
               }
