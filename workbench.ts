@@ -3095,19 +3095,7 @@ function renderProjectTabs(state: ProjectState) {
   byId("home").classList.toggle("active", !state.activeId);
 }
 
-function syncModeSegmented(mode: string | undefined) {
-  for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#mode-segmented button",
-  )) {
-    button.setAttribute(
-      "aria-pressed",
-      String(button.dataset.mode === (mode ?? "agent")),
-    );
-  }
-}
-
 async function switchProject(state: ProjectState) {
-  syncModeSegmented(state.mode);
   if (state.activeId !== activeProjectId) {
     if (navigationTimer) clearTimeout(navigationTimer);
     recordCurrentNavigation();
@@ -3358,7 +3346,23 @@ function startEditProvider(provider: ProviderInfo) {
 
 async function renderProviders() {
   const info = await desktop.settings();
-  const sshHosts = await desktop.sshHosts().catch(() => []);
+  const sshHosts = await desktop.sshHosts().catch(() => null);
+  if (sshHosts) {
+    const stale = info.providers.filter(
+      (provider) =>
+        provider.origin === "ssh" &&
+        !sshHosts.some(
+          (host) =>
+            host.connected &&
+            (host.host === provider.originName ||
+              host.ollamaUrl === provider.apiBase?.replace(/\/v1$/, "")),
+        ),
+    );
+    if (stale.length) {
+      for (const provider of stale) await desktop.removeProvider(provider.id);
+      return renderProviders();
+    }
+  }
   const devices = new Map<string, typeof info.providers>();
   for (const provider of info.providers) {
     if (provider.origin !== "ssh") continue;
@@ -3366,7 +3370,7 @@ async function renderProviders() {
     devices.set(device, [...(devices.get(device) ?? []), provider]);
   }
   const deviceCards = [...devices.entries()].map(([device, models]) => {
-    const machine = sshHosts.find(
+    const machine = sshHosts?.find(
       (host) =>
         host.host === device ||
         host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
@@ -3379,7 +3383,9 @@ async function renderProviders() {
       element(
         "span",
         "muted server-subline",
-        `${connected ? "Connected" : "Disconnected"} · ${models.length} model${models.length === 1 ? "" : "s"}: ${models.map((m) => m.models.join(", ")).join(", ")}`,
+        connected
+          ? `Connected · ${models.length} model${models.length === 1 ? "" : "s"}: ${models.map((m) => m.models.join(", ")).join(", ")}`
+          : "Disconnected · 0 models",
       ),
     );
     const status = element("span", "server-status");
@@ -3403,6 +3409,9 @@ async function renderProviders() {
             sshPort: machine.sshPort,
             remotePort: machine.remotePort,
           });
+          if (!result.connected) {
+            for (const model of models) await desktop.removeProvider(model.id);
+          }
           if (result.connected) {
             await desktop.saveProvider({
               title: device,
@@ -3588,7 +3597,9 @@ async function renderProviders() {
       }),
   );
   const sshBox = byId("ssh-hosts");
-  const unregisteredHosts = sshHosts.filter((host) => !devices.has(host.host));
+  const unregisteredHosts = (sshHosts ?? []).filter(
+    (host) => !devices.has(host.host),
+  );
   sshBox.replaceChildren(
     ...(unregisteredHosts.length
       ? [
@@ -5270,14 +5281,6 @@ async function init() {
       closeReview(state);
     }
   });
-  for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#mode-segmented button",
-  )) {
-    button.onclick = () => {
-      syncModeSegmented(button.dataset.mode);
-      desktop.sendToChat("desktop/setMode", { mode: button.dataset.mode });
-    };
-  }
   desktop.onCommand(runShortcut);
   desktop.onProjects((state) => {
     renderProjectTabs(state);

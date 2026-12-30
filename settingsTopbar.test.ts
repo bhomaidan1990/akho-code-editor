@@ -34,3 +34,14 @@ test("terminal and logs live in the bottom panel, not the left rail", () => {
   assert.match(panel, /data-panel="terminal"/);
   assert.match(panel, /data-panel="logs"/);
 });
+
+test("mode selector lives in chatbox, not topbar", () => {
+  assert.doesNotMatch(index, /mode-segmented/);
+  assert.doesNotMatch(workbench, /syncModeSegmented/);
+});
+
+test("disconnected SSH publishes zero models", () => {
+  assert.match(workbench, /Disconnected · 0 models/);
+  assert.match(workbench, /const stale = info\.providers\.filter/);
+  assert.match(workbench, /host\.connected/);
+});

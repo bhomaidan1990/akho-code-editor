@@ -402,35 +402,6 @@ code {
   user-select: text;
 }
 
-#mode-segmented {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 8px;
-  background: var(--surface);
-  margin: 0 auto;
-}
-#mode-segmented button {
-  border: 0;
-  border-radius: 6px;
-  padding: 4px 22px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-#mode-segmented button[aria-pressed="true"] {
-  background: var(--primary);
-  color: #ffffff;
-  font-weight: 600;
-}
-#mode-segmented button:hover:not([aria-pressed="true"]) {
-  background: var(--raised);
-  color: var(--text);
-}
 #topbar {
   position: relative;
   grid-area: top;
