@@ -3,7 +3,12 @@ name: CI
 on:
   push:
     branches: [devel]
+    paths: ["*.ts", "*.css", "index.html", "design/**", "scripts/check-design-conformance.mjs", "e2e/**", "playwright.config.ts", "package.json", "package-lock.json", ".github/workflows/ci.yml", "Dockerfile", ".dockerignore"]
   pull_request:
+    paths: ["*.ts", "*.css", "index.html", "design/**", "scripts/check-design-conformance.mjs", "e2e/**", "playwright.config.ts", "package.json", "package-lock.json", ".github/workflows/ci.yml", "Dockerfile", ".dockerignore"]
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -15,7 +20,28 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
+      - name: Gates 1 2 inventory mapping provenance freshness
+        run: npm run design:check
+      - name: Gate 10 validator negative sensitivity
+        run: node --test designConformance.test.ts
+      - name: Gates 3 4 7 8 token geometry state accessibility mapping
+        run: npm test
+      - name: Gate 9 web runtime integration, Electron obsolete
+        run: |
+          echo "Electron OBSOLETE: browser editor only, split architecture removed Desktop"
+          npx playwright install --with-deps chromium
+          npm run test:e2e
       - run: npm run tsc:check
-      - run: npm test
       - run: npm run build
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-conformance-artifacts
+          path: |
+            design/registry.json
+            design/schema.json
+            design/canonical-registry.json
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - run: docker build -t akho-code-editor .

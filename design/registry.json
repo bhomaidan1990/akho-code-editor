@@ -1,0 +1,773 @@
+{
+  "entries": [
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "id=\"tabs\"",
+        "Review changes",
+        "id=\"accept\"",
+        "id=\"reject\""
+      ],
+      "component": "index.html",
+      "designId": "editor.tabs.reviewMonaco",
+      "domAnchor": "id=\"review-bar\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-29662233c639",
+        "boardName": "E01 Editor tabs, review bar, Monaco",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
+        "pageName": "03 Editor",
+        "sourceFingerprint": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10"
+      },
+      "reference": "design/reference/editor-e01-tabs-review-monaco.png",
+      "referenceSha256": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "tabs open",
+        "dirty tab",
+        "review bar",
+        "Monaco source"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "tab and Monaco model shown",
+          "status": "PASS",
+          "trigger": "open file"
+        },
+        {
+          "result": "review bar with Accept and Reject",
+          "status": "PASS",
+          "trigger": "pending edit review"
+        },
+        {
+          "reason": "Monaco internals are not asserted, only host anchors and wiring",
+          "result": "native Monaco rendering",
+          "status": "SKIPPED",
+          "trigger": "Monaco internals"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Start working",
+        "Open a file or ask the agent",
+        "id=\"mcp-notices\""
+      ],
+      "component": "index.html",
+      "designId": "editor.empty.mcpNotice",
+      "domAnchor": "id=\"empty-editor\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2966335e23a2",
+        "boardName": "E02 Empty editor, MCP notice, gentle card",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
+        "pageName": "03 Editor",
+        "sourceFingerprint": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a"
+      },
+      "reference": "design/reference/editor-e02-empty-mcp-notice.png",
+      "referenceSha256": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "empty editor",
+        "MCP connected notice",
+        "gentle card"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "empty editor Start working shown",
+          "status": "PASS",
+          "trigger": "no tab open"
+        },
+        {
+          "result": "notice card in mcp-notices live region",
+          "status": "PASS",
+          "trigger": "MCP notice event"
+        },
+        {
+          "reason": "Dialog flow needs a live dirty tab and backend session, covered by review save tests only",
+          "result": "Keep open and Close anyway",
+          "status": "SKIPPED",
+          "trigger": "unsaved close dialog"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "data-panel=\"plan-execution\"",
+        "id=\"panel-plan-execution\""
+      ],
+      "component": "index.html",
+      "designId": "editor.planExecution.panel",
+      "domAnchor": "id=\"plan-execution-panel-body\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2966171de882",
+        "boardName": "E03 Plan Execution panel open",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
+        "pageName": "03 Editor",
+        "sourceFingerprint": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94"
+      },
+      "reference": "design/reference/editor-e03-plan-execution.png",
+      "referenceSha256": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "panel open",
+        "tasks done total",
+        "completed",
+        "in progress",
+        "pending",
+        "blocked"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "task rows with status rendered by renderPlanPanel",
+          "status": "PASS",
+          "trigger": "open Plan Execution panel"
+        },
+        {
+          "reason": "Needs live backend plan run, render states covered by planPanel tests",
+          "result": "status updates from backend",
+          "status": "SKIPPED",
+          "trigger": "live plan execution"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "missing-surface",
+      "codeChecks": [
+        "id=\"binary-preview-name\"",
+        "Binary file. It cannot be shown as text.",
+        "id=\"image-preview\"",
+        "id=\"pdf-preview\""
+      ],
+      "component": "index.html",
+      "designId": "editor.extras.previewAutocompleteBinary",
+      "domAnchor": "id=\"binary-preview\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2986b0b0a490",
+        "boardName": "X01 Editor extras, preview autocomplete binary",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2986b0972536",
+        "pageName": "10 Missing surfaces (actual)",
+        "sourceFingerprint": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240"
+      },
+      "reference": "design/reference/editor-x01-extras-preview-binary.png",
+      "referenceSha256": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "image preview",
+        "pdf preview",
+        "binary placeholder",
+        "inline autocomplete"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "placeholder with file name and binary notice, Monaco hidden",
+          "status": "PASS",
+          "trigger": "open binary file"
+        },
+        {
+          "result": "image preview with click to zoom",
+          "status": "PASS",
+          "trigger": "open image file"
+        },
+        {
+          "result": "pdf preview sheets rendered",
+          "status": "PASS",
+          "trigger": "open pdf file"
+        },
+        {
+          "reason": "Ghost rendering is Monaco internal, provider wiring and completion column logic tested only",
+          "result": "Monaco inline completion provider",
+          "status": "SKIPPED",
+          "trigger": "inline autocomplete ghost text"
+        },
+        {
+          "reason": "Browser editor has no OS window chrome",
+          "result": "native shell title",
+          "status": "SKIPPED",
+          "trigger": "window title and OS chrome"
+        }
+      ],
+      "unitType": "component",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "proposed",
+      "codeChecks": [
+        "Source Control",
+        "Commit staged",
+        "Working tree clean.",
+        "This workspace is not a git repository.",
+        "renderGroup(\"Conflicts\"",
+        "renderGroup(\"Staged\"",
+        "renderGroup(\"Changes\"",
+        "renderGroup(\"Untracked\"",
+        "ahead ${state.ahead}",
+        "deferred (501)"
+      ],
+      "component": "gitPanel.ts",
+      "components": [
+        "gitPanel.ts",
+        "hostApi.ts"
+      ],
+      "designId": "editor.git.sourceControl",
+      "domAnchor": "git-head",
+      "penpot": {
+        "boardId": "e4839f88-85e6-8032-8009-2ac52b308d26",
+        "boardName": "G01 Git integration in editor (proposal)",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "e4839f88-85e6-8032-8009-2ac4fcb6c7c4",
+        "pageName": "11 Activity and Git proposal 2026-12-28",
+        "sourceFingerprint": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455"
+      },
+      "reference": "design/reference/editor-g01-git-integration.png",
+      "referenceSha256": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "clean",
+        "dirty",
+        "conflict",
+        "detached HEAD",
+        "no repo",
+        "branch ahead behind",
+        "staged changes untracked groups",
+        "diff hunks",
+        "history",
+        "stash list"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "GitState rendered with branch, ahead/behind, groups, history, stash; tests: hostApi.test.ts git local actions wire, gitPanel.test.ts renders git panel clean dirty conflict detached and no-repo states",
+          "status": "PASS",
+          "trigger": "state"
+        },
+        {
+          "result": "stage and unstage file and hunk actions emitted and wired; tests: gitPanel.test.ts panel actions, hostApi.test.ts git local actions wire",
+          "status": "PASS",
+          "trigger": "stage"
+        },
+        {
+          "result": "diff hunks shown with stage and unstage hunk; tests: gitPanel.test.ts panel actions, hostApi.test.ts git local actions wire, backend server.test.mjs state/stage/diff/commit",
+          "status": "PASS",
+          "trigger": "diff"
+        },
+        {
+          "result": "Commit staged emits commit with message, disabled when nothing staged; tests: gitPanel.test.ts panel actions and clean state, hostApi.test.ts git local actions wire",
+          "status": "PASS",
+          "trigger": "commit"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason; also deleteUntracked and discardHunk",
+          "result": "discard deferred 501",
+          "status": "SKIPPED",
+          "trigger": "discard"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason",
+          "result": "fetch deferred 501",
+          "status": "SKIPPED",
+          "trigger": "fetch"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason",
+          "result": "pull deferred 501",
+          "status": "SKIPPED",
+          "trigger": "pull"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason; never force push in panel",
+          "result": "push deferred 501",
+          "status": "SKIPPED",
+          "trigger": "push"
+        },
+        {
+          "reason": "Deferred by backend with 501 pending confirmation and credential design, panel action fails honestly with the deferred reason; stashPush, stashApply, stashPop, stashDrop",
+          "result": "stash deferred 501",
+          "status": "SKIPPED",
+          "trigger": "stash"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP",
+          "result": "blame not in MVP",
+          "status": "SKIPPED",
+          "trigger": "blame"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP; conflict group shown, merge editor later",
+          "result": "merge editor not in MVP",
+          "status": "SKIPPED",
+          "trigger": "merge"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP",
+          "result": "rebase not in MVP",
+          "status": "SKIPPED",
+          "trigger": "rebase"
+        },
+        {
+          "reason": "Later item on the board, not in the git MVP",
+          "result": "cherry-pick and PR creation not in MVP",
+          "status": "SKIPPED",
+          "trigger": "cherry-pick and PR creation"
+        }
+      ],
+      "unitType": "component",
+      "viewport": {
+        "height": 900,
+        "width": 1536
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Open Folder",
+        "Model Servers",
+        "id=\"welcome-terminal-hint\"",
+        "Recent workspaces",
+        "Folders you open appear here.",
+        "No Ollama server answers at",
+        "Set server address"
+      ],
+      "component": "index.html",
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
+      "designId": "editor.welcome.emptyOffline",
+      "domAnchor": "id=\"welcome\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2965e92e6848",
+        "boardName": "W01 Welcome home, empty and offline states",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-296379c89277",
+        "pageName": "01 Welcome",
+        "sourceFingerprint": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67"
+      },
+      "reference": "design/reference/editor-w01-welcome-empty-offline.png",
+      "referenceSha256": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "welcome home",
+        "recent empty",
+        "model server offline",
+        "terminal hint"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "empty recent text Folders you open appear here, test designConformance.test.ts editor.welcome.emptyOffline",
+          "status": "PASS",
+          "trigger": "no recent workspaces"
+        },
+        {
+          "result": "offline text with Set server address opening settings, test designConformance.test.ts editor.welcome.emptyOffline",
+          "status": "PASS",
+          "trigger": "model server offline"
+        },
+        {
+          "result": "terminal hint shown and described by Terminal button, axe welcome whole page 0",
+          "status": "PASS",
+          "trigger": "terminal without workspace"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Connected to ${host}. Pick a model in the chat composer.",
+        "Terminal needs an open folder",
+        "attention",
+        "Remove ${entry.name} from list",
+        "model-list"
+      ],
+      "component": "index.html",
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
+      "designId": "editor.welcome.recentOnline",
+      "domAnchor": "id=\"recent\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2965f02339f8",
+        "boardName": "W02 Welcome, recent and online states, terminal hint attention",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-296379c89277",
+        "pageName": "01 Welcome",
+        "sourceFingerprint": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7"
+      },
+      "reference": "design/reference/editor-w02-welcome-recent-online.png",
+      "referenceSha256": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "recent workspaces",
+        "remove recent",
+        "model server connected",
+        "model list",
+        "terminal hint attention"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "recent entries with name, path and labelled remove control, test designConformance.test.ts editor.welcome.recentOnline",
+          "status": "PASS",
+          "trigger": "recent workspaces present"
+        },
+        {
+          "result": "connected text and model list rendered, axe welcome recent online whole page 0",
+          "status": "PASS",
+          "trigger": "model server online"
+        },
+        {
+          "result": "attention hint text and class, focus moves to Open Folder",
+          "status": "PASS",
+          "trigger": "terminal without workspace attention"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Start working",
+        "Find a command",
+        "Resume a session",
+        "Open terminal",
+        "id=\"chat-frame\" title=\"Akho chat\"",
+        "aria-label=\"Workspace\"",
+        "data-panel=\"terminal\""
+      ],
+      "component": "index.html",
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
+      "designId": "editor.shell.emptyPanelClosed",
+      "domAnchor": "id=\"empty-editor\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2966fe07fc58",
+        "boardName": "S01 Workspace, empty editor, panel closed",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
+        "pageName": "02 Shell workspace",
+        "sourceFingerprint": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099"
+      },
+      "reference": "design/reference/editor-s01-shell-empty-panel-closed.png",
+      "referenceSha256": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "workspace rail",
+        "explorer",
+        "empty editor",
+        "chat slot",
+        "bottom panel closed"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "Start working with Find a command, Resume a session, Open terminal, test designConformance.test.ts editor.shell.emptyPanelClosed",
+          "status": "PASS",
+          "trigger": "no tab open"
+        },
+        {
+          "result": "panel tabs aria-selected false and panel bodies hidden, axe workspace whole page 0",
+          "status": "PASS",
+          "trigger": "bottom panel closed"
+        },
+        {
+          "result": "chat iframe slot with title Akho chat",
+          "status": "PASS",
+          "trigger": "chat slot"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Command (argv, no shell)",
+        "id=\"shell-run\"",
+        "id=\"shell-cancel\"",
+        "Argv execution on akho-backend",
+        "parseArgvInput",
+        "aria-label=\"Run mode\"",
+        "aria-label=\"Command\""
+      ],
+      "component": "index.html",
+      "components": [
+        "index.html",
+        "workbench.ts",
+        "shellPanelInput.ts"
+      ],
+      "designId": "editor.shell.terminalPanel",
+      "domAnchor": "id=\"panel-terminal\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-2967080c3b66",
+        "boardName": "S02 Workspace, Terminal panel open",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
+        "pageName": "02 Shell workspace",
+        "sourceFingerprint": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2"
+      },
+      "reference": "design/reference/editor-s02-shell-terminal-open.png",
+      "referenceSha256": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "terminal panel open",
+        "argv mode",
+        "run",
+        "cancel disabled idle",
+        "argv safety note",
+        "output",
+        "exit status"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "terminal tab aria-selected true and panel shown, labelled mode and command inputs, axe workspace terminal whole page 0",
+          "status": "PASS",
+          "trigger": "open Terminal panel"
+        },
+        {
+          "result": "argv parsed quote-aware with literal shell metacharacters, tests shellPanelInput.test.ts and designConformance.test.ts editor.shell.terminalPanel",
+          "status": "PASS",
+          "trigger": "run argv command"
+        },
+        {
+          "result": "Cancel kills the run and status shows exit, wired to shellCancel",
+          "status": "PASS",
+          "trigger": "cancel running command"
+        },
+        {
+          "reason": "Raw shell deferred by backend 501 pending per-run native confirmation, panel states this honestly",
+          "result": "raw shell run",
+          "status": "SKIPPED",
+          "trigger": "raw shell mode"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    },
+    {
+      "classification": "as-built/reference",
+      "codeChecks": [
+        "Errors and status from the app and its engine",
+        "id=\"logs-copy\"",
+        "id=\"logs-save\"",
+        "No log entries yet.",
+        "aria-label=\"Logs\"",
+        "showLogs"
+      ],
+      "component": "index.html",
+      "components": [
+        "index.html",
+        "workbench.ts"
+      ],
+      "designId": "editor.shell.logsPanel",
+      "domAnchor": "id=\"panel-logs\"",
+      "penpot": {
+        "boardId": "338b56b2-071b-806c-8009-296712c5f1be",
+        "boardName": "S03 Workspace, Logs panel open",
+        "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
+        "fileName": "Continue_fixed",
+        "fileRevision": 90,
+        "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
+        "pageName": "02 Shell workspace",
+        "sourceFingerprint": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e"
+      },
+      "reference": "design/reference/editor-s03-shell-logs-open.png",
+      "referenceSha256": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e",
+      "referenceSource": "penpot-export",
+      "referenceStatus": "current",
+      "required": true,
+      "runtime": "renderer",
+      "states": [
+        "logs panel open",
+        "empty logs",
+        "copy",
+        "save"
+      ],
+      "status": "mapped",
+      "surface": "editor",
+      "test": "designConformance.test.ts",
+      "theme": "dark",
+      "transitions": [
+        {
+          "result": "logs tab aria-selected true, panel shown, refreshLogs fills output, axe workspace logs whole page 0",
+          "status": "PASS",
+          "trigger": "open Logs panel"
+        },
+        {
+          "result": "empty text No log entries yet in labelled logs output, test designConformance.test.ts editor.shell.logsPanel",
+          "status": "PASS",
+          "trigger": "no log entries"
+        },
+        {
+          "result": "Copy and Save wired to copyLogs and saveLogs",
+          "status": "PASS",
+          "trigger": "copy or save logs"
+        },
+        {
+          "reason": "Dropped Electron chrome in split architecture, browser editor has no Electron menubar, command palette search exists in editor",
+          "result": "menubar File Edit View Browser Help",
+          "status": "SKIPPED",
+          "trigger": "menubar"
+        }
+      ],
+      "unitType": "screen",
+      "viewport": {
+        "height": 920,
+        "width": 1440
+      }
+    }
+  ],
+  "owner": "akho-code-editor",
+  "runtimeCoverage": {
+    "electron": {
+      "reason": "Split architecture removed Electron and Desktop; frontend and editor are Dockerized web apps, runtime proof is real Chromium against the built web surface",
+      "status": "OBSOLETE"
+    },
+    "renderer": {
+      "reason": "Playwright mockHost frontend and browser editor tests",
+      "status": "PASS"
+    }
+  },
+  "schemaVersion": 1
+}

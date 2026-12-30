@@ -25,7 +25,7 @@
   --faint: #909bb2;
   --accent: #2fbf8f;
   --accent-soft: #2fbf8f21;
-  --primary: #159a72;
+  --primary: #128663;
   --primary-hover: #0f7a5a;
   --success: #3ecf8e;
   --warning: #f5b74f;
@@ -184,7 +184,7 @@ code {
     --faint: #687187;
     --accent: #5b6cf0;
     --accent-soft: #5b6cf01f;
-    --primary: #159a72;
+    --primary: #128663;
     --primary-hover: #0f7a5a;
     --success: #1f9d63;
     --warning: #b7791f;
@@ -1088,14 +1088,14 @@ code {
 }
 
 .button.primary {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--primary);
+  color: #ffffff;
 }
 
 .button.primary kbd {
-  border-color: color-mix(in srgb, var(--on-accent) 20%, transparent);
-  background: color-mix(in srgb, var(--on-accent) 10%, transparent);
-  color: color-mix(in srgb, var(--on-accent) 67%, transparent);
+  border-color: color-mix(in srgb, #000000 25%, transparent);
+  background: color-mix(in srgb, #000000 18%, transparent);
+  color: #ffffff;
 }
 
 .button.primary:hover {
@@ -2474,6 +2474,28 @@ html {
 #image-preview[hidden] {
   display: none;
 }
+#binary-preview {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-content: center;
+  padding: 20px;
+  color: var(--muted);
+  text-align: center;
+}
+#binary-preview[hidden] {
+  display: none;
+}
+#binary-preview h2 {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#binary-preview p {
+  margin: 8px 0 0;
+}
 #image-preview-img {
   max-width: 100%;
   max-height: calc(100% - 28px);
@@ -3103,6 +3125,7 @@ html {
 }
 .editor-group-monaco,
 .editor-group-pdf-preview,
+.editor-group-binary-preview,
 .editor-group-plan-preview,
 .editor-group-image-preview {
   flex: 1;
@@ -3118,6 +3141,7 @@ html {
 }
 .editor-group-image-preview[hidden],
 .editor-group-pdf-preview[hidden],
+.editor-group-binary-preview[hidden],
 .editor-group-plan-preview[hidden],
 .editor-group-empty[hidden] {
   display: none;
@@ -3135,6 +3159,23 @@ html {
   max-width: none;
   max-height: none;
   cursor: zoom-out;
+}
+.editor-group-binary-preview {
+  display: grid;
+  place-content: center;
+  padding: 20px;
+  color: var(--muted);
+  text-align: center;
+}
+.editor-group-binary-preview h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.editor-group-binary-preview p {
+  margin: 8px 0 0;
 }
 .editor-group-pdf-preview {
   overflow: auto;

@@ -122,6 +122,7 @@ export function renderGitPanel(
   const branchRow = el("div", "git-row");
   const branchSelect = el("select", "git-branch-select");
   branchSelect.title = "Switch branch";
+  branchSelect.setAttribute("aria-label", "Switch branch");
   branchSelect.disabled = busy;
   const current = state.detached
     ? `HEAD (${state.head ?? "detached"})`
@@ -206,6 +207,7 @@ export function renderGitPanel(
 
   const commitBox = el("textarea", "git-commit-box");
   commitBox.placeholder = "Commit message";
+  commitBox.setAttribute("aria-label", "Commit message");
   commitBox.rows = 2;
   commitBox.disabled = busy;
   const groups = groupGitChanges(state.files);
@@ -413,6 +415,7 @@ export function renderGitPanel(
   container.append(el("h3", "git-group-title", "Stash"));
   const stashBox = el("input", "git-stash-box");
   stashBox.placeholder = "Stash message";
+  stashBox.setAttribute("aria-label", "Stash message");
   stashBox.disabled = busy;
   container.append(
     stashBox,
