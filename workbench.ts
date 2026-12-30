@@ -3176,7 +3176,16 @@ function renderProjectTabs(state: ProjectState) {
   const active = state.projects.find(
     (project) => project.id === state.activeId,
   );
-  if (active) byId("workspace-name").textContent = active.name;
+  if (active) {
+    byId("workspace-name").textContent = active.name;
+    const shown = active.displayPath ?? active.hostPath ?? active.path;
+    byId("workspace-name").title = shown;
+    const pathEl = document.getElementById("workspace-path");
+    if (pathEl) {
+      pathEl.textContent = shown;
+      pathEl.title = shown;
+    }
+  }
 }
 async function switchProject(state: ProjectState) {
   if (state.activeId !== activeProjectId) {
@@ -4789,7 +4798,7 @@ async function commandsFor(): Promise<Command[]> {
       .filter((p) => p.id === state.activeId)
       .map((p) => ({
         label: "Close Folder",
-        hint: p.hostPath ?? p.path,
+        hint: p.displayPath ?? p.hostPath ?? p.path,
         run: () => closeFolder(p),
       })),
     ...(inProject
@@ -4976,7 +4985,7 @@ async function commandsFor(): Promise<Command[]> {
     { label: "Home", run: () => desktop.activate(null) },
     ...state.projects.map((p) => ({
       label: `Switch to ${p.name}`,
-      hint: p.hostPath ?? p.path,
+      hint: p.displayPath ?? p.hostPath ?? p.path,
       run: () => desktop.activate(p.id),
     })),
     ...recent

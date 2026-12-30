@@ -96,6 +96,7 @@ export interface ProjectInfo {
   id: string;
   path: string;
   hostPath?: string;
+  displayPath?: string;
   name: string;
 }
 
@@ -814,7 +815,7 @@ export function createHostApi(): HostApi {
       await loadWorkspaces();
       const workspace = activeWorkspace();
       return {
-        path: workspace.hostPath ?? workspace.path,
+        path: workspace.displayPath ?? workspace.hostPath ?? workspace.path,
         name: workspace.name,
         branch: "",
       };
@@ -1053,9 +1054,9 @@ export function createHostApi(): HostApi {
     async recent() {
       await loadWorkspaces();
       return workspaces
-        .filter((w) => !forgotten.has(w.hostPath ?? w.path))
+        .filter((w) => !forgotten.has(w.displayPath ?? w.hostPath ?? w.path))
         .map((w) => ({
-          path: w.hostPath ?? w.path,
+          path: w.displayPath ?? w.hostPath ?? w.path,
           name: w.name,
           exists: true,
         }));
