@@ -3478,11 +3478,11 @@ html {
 #workspace-nav svg { width: 20px; height: 20px; }
 .rail-icon-wrap { position: relative; display: grid; place-items: center; }
 #workspace-nav .git-rail-button { min-height: 52px; justify-content: center; }
-#workspace-nav .git-rail-button svg { width: 28px; height: 28px; }
+#workspace-nav .git-rail-button svg { width: 22px; height: 30px; stroke-width: 1.5; }
 .git-badge {
   position: absolute;
-  right: -11px;
-  bottom: -7px;
+  right: -14px;
+  bottom: -6px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
