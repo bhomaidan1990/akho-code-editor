@@ -135,9 +135,11 @@ test("Close Folder is disabled without an open workspace on every surface", () =
 
 test("Ollama parallel save does not claim to restart Ollama", () => {
   assert.ok(!index.includes("Apply and Restart"));
-  assert.ok(index.includes("Save, Restart Required"));
+  assert.ok(index.includes("Save, Manual Restart Required"));
+  assert.ok(!index.includes(">Apply</button>"));
   assert.ok(index.includes("Saving does not restart Ollama"));
-  assert.ok(workbench.includes("Ollama was not restarted"));
+  assert.ok(!workbench.includes("saveOllamaParallel(true)"));
+  assert.ok(!workbench.includes("Restarted and rediscovered"));
 });
 
 test("Source Control rail is a narrow elegant icon only", () => {

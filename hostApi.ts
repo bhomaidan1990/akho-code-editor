@@ -1,3 +1,12 @@
+import {
+  ollamaParallelSaveRequest,
+  parseOllamaParallelResult,
+  type OllamaParallelResult,
+  type OllamaParallelSettings,
+} from "./ollamaParallelSettings.ts";
+
+export type { OllamaParallelResult, OllamaParallelSettings };
+
 export interface Position {
   line: number;
   character: number;
@@ -368,8 +377,8 @@ export interface HostApi {
   recent(): Promise<{ path: string; name: string; exists: boolean }[]>;
   forgetRecent(path: string): Promise<void>;
   ollamaStatus(url?: string): Promise<{ url: string; models: string[] | null }>;
-  ollamaParallel(scope: string): Promise<any>;
-  saveOllamaParallel(settings: any, restart: boolean): Promise<any>;
+  ollamaParallel(scope: string): Promise<OllamaParallelResult>;
+  saveOllamaParallel(settings: OllamaParallelSettings): Promise<OllamaParallelResult>;
   settings(): Promise<SettingsInfo>;
   toggleTheme(): Promise<void>;
   setOllama(url: string): Promise<void>;
@@ -1194,13 +1203,17 @@ export function createHostApi(): HostApi {
       }
     },
     async ollamaParallel(scope) {
-      return api(`/api/ollama/parallel?scope=${encodeURIComponent(scope)}`);
+      return parseOllamaParallelResult(
+        await api(`/api/ollama/parallel?scope=${encodeURIComponent(scope)}`),
+      );
     },
-    async saveOllamaParallel(settings, restart) {
-      return api("/api/ollama/parallel", {
-        method: "POST",
-        body: JSON.stringify({ ...settings, restart }),
-      });
+    async saveOllamaParallel(settings) {
+      return parseOllamaParallelResult(
+        await api("/api/ollama/parallel", {
+          method: "POST",
+          body: JSON.stringify(ollamaParallelSaveRequest(settings)),
+        }),
+      );
     },
     async settings() {
       const entries: CustomProviderModel[] = await requestEnvelope(
