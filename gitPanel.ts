@@ -156,6 +156,9 @@ export function renderGitPanel(
 
   const branchRow = el("div", "git-row");
   const branchSelect = el("select", "git-branch-select");
+  branchSelect.id = "git-branch-select";
+  branchSelect.name = "git-branch-select";
+  branchSelect.autocomplete = "off";
   branchSelect.title = "Switch branch";
   branchSelect.setAttribute("aria-label", "Switch branch");
   branchSelect.disabled = busy;
@@ -241,6 +244,9 @@ export function renderGitPanel(
   container.append(remoteRow);
 
   const commitBox = el("textarea", "git-commit-box");
+  commitBox.id = "git-commit-message";
+  commitBox.name = "git-commit-message";
+  commitBox.autocomplete = "off";
   commitBox.placeholder = "Commit message";
   commitBox.setAttribute("aria-label", "Commit message");
   commitBox.rows = 2;
@@ -515,6 +521,9 @@ export function renderGitPanel(
 
   container.append(el("h3", "git-group-title", "Stash"));
   const stashBox = el("input", "git-stash-box");
+  stashBox.id = "git-stash-message";
+  stashBox.name = "git-stash-message";
+  stashBox.autocomplete = "off";
   stashBox.placeholder = "Stash message";
   stashBox.setAttribute("aria-label", "Stash message");
   stashBox.disabled = busy;
