@@ -149,22 +149,107 @@ test("snapshot update guard rejects app screenshot and unapproved target", () =>
   const runValidator = (mutate: (copy: any) => void) => {
     const copy = JSON.parse(JSON.stringify(registry));
     mutate(copy);
-    const path = join(mkdtempSync(join(tmpdir(), "design-guard-")), "registry.json");
+    const path = join(
+      mkdtempSync(join(tmpdir(), "design-guard-")),
+      "registry.json",
+    );
     writeFileSync(path, JSON.stringify(copy));
     try {
-      execFileSync("node", ["scripts/check-design-conformance.mjs", path], { encoding: "utf8" });
+      execFileSync("node", ["scripts/check-design-conformance.mjs", path], {
+        encoding: "utf8",
+      });
       return "";
     } catch (error: any) {
       return String(error.stdout ?? "") + String(error.stderr ?? "");
     }
   };
-  assert.match(runValidator((copy) => { copy.entries[0].referenceSource = "app-screenshot"; }), /referenceSource must be penpot-export/);
-  assert.match(runValidator((copy) => { copy.entries[0].classification = "approved-target"; }), /approved-target without approvedAt and approvedBy/);
-  assert.match(runValidator((copy) => { copy.entries[0].referenceSha256 = "0".repeat(64); }), /source fingerprint != reference sha256/);
-  assert.match(runValidator((copy) => { copy.entries[0].component = "missing.ts"; }), /missing component/);
-  assert.match(runValidator((copy) => { copy.entries[0].states = []; }), /missing required states/);
-  assert.match(runValidator((copy) => { delete copy.entries[0].penpot.pageId; }), /missing Penpot file\/page\/board provenance/);
-  assert.match(runValidator((copy) => { copy.entries[0].referenceStatus = "stale"; }), /reference is stale/);
-  assert.match(runValidator((copy) => { copy.entries[1].designId = copy.entries[0].designId; }), /duplicate designId/);
-  assert.match(runValidator((copy) => { copy.entries[0].viewport.width = 800; }), /!= viewport/);
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].referenceSource = "app-screenshot";
+    }),
+    /referenceSource must be penpot-export/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].classification = "approved-target";
+    }),
+    /approved-target without approvedAt and approvedBy/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].referenceSha256 = "0".repeat(64);
+    }),
+    /source fingerprint != reference sha256/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].component = "missing.ts";
+    }),
+    /missing component/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].states = [];
+    }),
+    /missing required states/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      delete copy.entries[0].penpot.pageId;
+    }),
+    /missing Penpot file\/page\/board provenance/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].referenceStatus = "stale";
+    }),
+    /reference is stale/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[1].designId = copy.entries[0].designId;
+    }),
+    /duplicate designId/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].viewport.width = 800;
+    }),
+    /!= viewport/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries = copy.entries.slice(1);
+    }),
+    /required design target editor\.tabs\.reviewMonaco/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].penpot.fileRevision = 88;
+    }),
+    /stale Penpot revision 88/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].required = false;
+    }),
+    /optional design target without optionalReason|canonical drift/,
+  );
+  assert.match(
+    runValidator((copy) => {
+      copy.entries[0].status = "skipped";
+      copy.entries[0].skipReason = "x";
+    }),
+    /required design target must be mapped/,
+  );
+});
+
+test("canonical registry copy is pinned to frontend source hash", () => {
+  const copy = JSON.parse(
+    readFileSync("design/canonical-registry.json", "utf8"),
+  );
+  assert.equal(copy.source.repo, "bhomaidan1990/akho-frontend");
+  assert.equal(copy.canonical.inventory.length, 67);
+  assert.equal(copy.canonical.penpot.fileRevision, 90);
+  assert.ok(registry.entries.every((e: any) => e.required === true));
 });

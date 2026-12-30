@@ -8,7 +8,8 @@
     "tsc:check": "tsc --noEmit",
     "test": "node --test editorGroups.test.ts explorerFileOperations.test.ts shellPanelInput.test.ts modelLocation.test.ts modelOverrides.test.ts review.test.ts settingsTopbar.test.ts autocomplete.test.ts searchSettings.test.ts settingsStatus.test.ts sshStatus.test.ts planPreview.test.ts planPanel.test.ts mcpNotices.test.ts monacoWorkers.test.ts navigationHistory.test.ts editorPreferences.test.ts editorGroupViewState.test.ts workspaceSplit.test.ts gitPanel.test.ts hostApi.test.ts designConformance.test.ts",
     "test:all": "npm test",
-    "design:check": "node scripts/check-design-conformance.mjs"
+    "design:check": "node scripts/check-design-conformance.mjs",
+    "test:e2e": "playwright test --config playwright.config.ts"
   },
   "dependencies": {
     "allotment": "^1.20.6",
@@ -18,11 +19,12 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
-    "typescript": "^6.0.3",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3"
   },
   "version": "0.1.0",
   "description": "Akho code editor: Monaco workbench in the browser"

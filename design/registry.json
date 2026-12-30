@@ -16,7 +16,7 @@
         "boardName": "E01 Editor tabs, review bar, Monaco",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
         "pageName": "03 Editor",
         "sourceFingerprint": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10"
@@ -25,7 +25,7 @@
       "referenceSha256": "e27632ce4c64e7fc297dbd8d6387ec22921acacf8fec0104cf8760f190cb5d10",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "tabs open",
@@ -76,7 +76,7 @@
         "boardName": "E02 Empty editor, MCP notice, gentle card",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
         "pageName": "03 Editor",
         "sourceFingerprint": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a"
@@ -85,7 +85,7 @@
       "referenceSha256": "01a2bd58bee8dbd1ccfc7bcfaf4a86797a2a246a9c5258a08afd133ffd9c000a",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "empty editor",
@@ -134,7 +134,7 @@
         "boardName": "E03 Plan Execution panel open",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2963ddcfcff1",
         "pageName": "03 Editor",
         "sourceFingerprint": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94"
@@ -143,7 +143,7 @@
       "referenceSha256": "b1c87a214211215ee3a4d5894dfed1550e29225fa4b11cd3eccf6cc4bca21b94",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "panel open",
@@ -192,7 +192,7 @@
         "boardName": "X01 Editor extras, preview autocomplete binary",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2986b0972536",
         "pageName": "10 Missing surfaces (actual)",
         "sourceFingerprint": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240"
@@ -201,7 +201,7 @@
       "referenceSha256": "73910d92d35645202edbdb93f6858ed1211de92fb8fcce5468e94fb4517f0240",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "image preview",
@@ -274,7 +274,7 @@
         "boardName": "G01 Git integration in editor (proposal)",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "e4839f88-85e6-8032-8009-2ac4fcb6c7c4",
         "pageName": "11 Activity and Git proposal 2026-12-28",
         "sourceFingerprint": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455"
@@ -283,7 +283,7 @@
       "referenceSha256": "02aa119c5c205a6b89d52f8911ae708bdaab09d9942f5b48bbde194461d28455",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "clean",
@@ -406,7 +406,7 @@
         "boardName": "W01 Welcome home, empty and offline states",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-296379c89277",
         "pageName": "01 Welcome",
         "sourceFingerprint": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67"
@@ -415,7 +415,7 @@
       "referenceSha256": "3ccad49a71f00d9fad7e45df79b3631038312a1038348a741dbfacffaa5fef67",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "welcome home",
@@ -477,7 +477,7 @@
         "boardName": "W02 Welcome, recent and online states, terminal hint attention",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-296379c89277",
         "pageName": "01 Welcome",
         "sourceFingerprint": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7"
@@ -486,7 +486,7 @@
       "referenceSha256": "a658316bf3e2bc5b9712d3f11654173e08e934952b66d905adbac10d827945e7",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "recent workspaces",
@@ -551,7 +551,7 @@
         "boardName": "S01 Workspace, empty editor, panel closed",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
         "pageName": "02 Shell workspace",
         "sourceFingerprint": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099"
@@ -560,7 +560,7 @@
       "referenceSha256": "fcec728244ead3900b02aadeb4fccac54e874143a56b3f809961a12abbf66099",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "workspace rail",
@@ -626,7 +626,7 @@
         "boardName": "S02 Workspace, Terminal panel open",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
         "pageName": "02 Shell workspace",
         "sourceFingerprint": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2"
@@ -635,7 +635,7 @@
       "referenceSha256": "be66af784c75265da624633f47aad47c79995d7fd3a2735d89b8b12bc902c4e2",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "terminal panel open",
@@ -707,7 +707,7 @@
         "boardName": "S03 Workspace, Logs panel open",
         "fileId": "0db21696-39ba-8032-8009-29a6f0974b78",
         "fileName": "Continue_fixed",
-        "fileRevision": null,
+        "fileRevision": 90,
         "pageId": "338b56b2-071b-806c-8009-2963ddce24dd",
         "pageName": "02 Shell workspace",
         "sourceFingerprint": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e"
@@ -716,7 +716,7 @@
       "referenceSha256": "20a6a65f066d3660a850b821d388d65e6d680d14af9d2122aa972e5642bc851e",
       "referenceSource": "penpot-export",
       "referenceStatus": "current",
-      "required": false,
+      "required": true,
       "runtime": "renderer",
       "states": [
         "logs panel open",
@@ -761,8 +761,8 @@
   "owner": "akho-code-editor",
   "runtimeCoverage": {
     "electron": {
-      "reason": "Legacy Electron checkout absent on Alienware and split architecture removed Desktop; Belal scope decision required",
-      "status": "NOT RUN"
+      "reason": "Split architecture removed Electron and Desktop; frontend and editor are Dockerized web apps, runtime proof is real Chromium against the built web surface",
+      "status": "OBSOLETE"
     },
     "renderer": {
       "reason": "Playwright mockHost frontend and browser editor tests",

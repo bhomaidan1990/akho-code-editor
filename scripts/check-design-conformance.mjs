@@ -70,35 +70,132 @@ function pngInfo(buf) {
   return { width, height, sampledColors: colors.size };
 }
 
-
 function checkReferenceSource(owner, item) {
   if (item.referenceSource !== "penpot-export")
-    fail(`${owner} referenceSource must be penpot-export, app screenshot promotion is forbidden`);
+    fail(
+      `${owner} referenceSource must be penpot-export, app screenshot promotion is forbidden`,
+    );
   if (!item.reference.startsWith("design/reference/"))
     fail(`${owner} reference must live under design/reference/`);
-  if (/(snapshot|test-results|playwright-report|design-diff)/.test(item.reference))
+  if (
+    /(snapshot|test-results|playwright-report|design-diff)/.test(item.reference)
+  )
     fail(`${owner} reference path looks like an app screenshot artifact`);
-  if (item.classification === "approved-target" && (!item.approvedAt || !item.approvedBy))
+  if (
+    item.classification === "approved-target" &&
+    (!item.approvedAt || !item.approvedBy)
+  )
     fail(`${owner} approved-target without approvedAt and approvedBy`);
+}
+
+function checkCanonical(registry, ownerName, canonical, canonicalHash) {
+  if (!canonical?.penpot || !Array.isArray(canonical.inventory))
+    fail("missing canonical design registry inventory");
+  if (canonicalHash) {
+    const got = createHash("sha256")
+      .update(JSON.stringify(canonical))
+      .digest("hex");
+    if (got !== canonicalHash)
+      fail(
+        `canonical registry drift: hash ${got} != pinned ${canonicalHash}, regenerate from akho-frontend design:sync`,
+      );
+  }
+  const inv = canonical.inventory;
+  if (inv.length !== canonical.penpot.boardCount)
+    fail(
+      `canonical denominator tampering: inventory ${inv.length} != boardCount ${canonical.penpot.boardCount}`,
+    );
+  const byBoard = new Map();
+  for (const item of inv) {
+    if (byBoard.has(item.boardId))
+      fail(`duplicate canonical boardId ${item.boardId}`);
+    byBoard.set(item.boardId, item);
+    if (item.required !== true)
+      fail(`canonical ${item.boardName} disposition must be required`);
+  }
+  const mine = inv.filter((i) => i.owner === ownerName);
+  for (const item of mine) {
+    const entry = registry.entries.find((e) => e.designId === item.designId);
+    if (!entry)
+      fail(
+        `required design target ${item.designId} (${item.boardName}) missing from ${ownerName} registry`,
+      );
+    if (
+      entry.penpot.boardId !== item.boardId ||
+      entry.status !== item.status ||
+      entry.classification !== item.classification ||
+      entry.required !== item.entryRequired ||
+      entry.referenceSha256 !== item.referenceSha256
+    )
+      fail(
+        `canonical drift for ${item.designId}: entry does not match canonical inventory`,
+      );
+  }
+  for (const e of registry.entries) {
+    const item = byBoard.get(e.penpot.boardId);
+    if (!item)
+      fail(
+        `${e.designId} board ${e.penpot.boardId} not in canonical inventory`,
+      );
+    if (item.owner !== ownerName && e.status !== "deferred")
+      fail(
+        `${e.designId} owned by ${item.owner} in canonical inventory, not ${ownerName}`,
+      );
+    if (e.penpot.fileRevision !== canonical.penpot.fileRevision)
+      fail(
+        `${e.designId} stale Penpot revision ${e.penpot.fileRevision} != canonical ${canonical.penpot.fileRevision}, re-export from Penpot and refresh`,
+      );
+    if (e.penpot.fileId !== canonical.penpot.fileId)
+      fail(`${e.designId} Penpot fileId does not match canonical file`);
+  }
+  return inv;
+}
+function checkRequired(owner, item) {
+  if (item.required === true && item.status !== "mapped")
+    fail(
+      `${owner} required design target must be mapped, status is ${item.status}`,
+    );
+  if (item.required === false && !item.optionalReason)
+    fail(
+      `${owner} optional design target without optionalReason justification`,
+    );
 }
 
 const registry = JSON.parse(
   readFileSync(process.argv[2] ?? join(root, "design/registry.json"), "utf8"),
 );
 
-const schema = JSON.parse(readFileSync(join(root, "design/schema.json"), "utf8"));
-if (registry.schemaVersion !== schema.version) fail(`registry schemaVersion ${registry.schemaVersion} != schema ${schema.version}`);
+const schema = JSON.parse(
+  readFileSync(join(root, "design/schema.json"), "utf8"),
+);
+if (registry.schemaVersion !== schema.version)
+  fail(
+    `registry schemaVersion ${registry.schemaVersion} != schema ${schema.version}`,
+  );
 function checkProvenance(owner, item) {
   const p = item.penpot;
-  if (!p?.fileId || !p?.fileName || !p?.pageId || !p?.pageName || !p?.boardId || !p?.boardName)
+  if (
+    !p?.fileId ||
+    !p?.fileName ||
+    !p?.pageId ||
+    !p?.pageName ||
+    !p?.boardId ||
+    !p?.boardName
+  )
     fail(`${owner} missing Penpot file/page/board provenance`);
-  if (!p.fileRevision && !p.sourceFingerprint) fail(`${owner} missing Penpot revision or fingerprint`);
-  if (p.sourceFingerprint !== item.referenceSha256) fail(`${owner} source fingerprint != reference sha256`);
-  if (!schema.themes.includes(item.theme)) fail(`${owner} bad theme ${item.theme}`);
-  if (!schema.unitTypes.includes(item.unitType)) fail(`${owner} bad unitType ${item.unitType}`);
-  if (!schema.runtimes.includes(item.runtime)) fail(`${owner} bad runtime ${item.runtime}`);
+  if (!p.fileRevision && !p.sourceFingerprint)
+    fail(`${owner} missing Penpot revision or fingerprint`);
+  if (p.sourceFingerprint !== item.referenceSha256)
+    fail(`${owner} source fingerprint != reference sha256`);
+  if (!schema.themes.includes(item.theme))
+    fail(`${owner} bad theme ${item.theme}`);
+  if (!schema.unitTypes.includes(item.unitType))
+    fail(`${owner} bad unitType ${item.unitType}`);
+  if (!schema.runtimes.includes(item.runtime))
+    fail(`${owner} bad runtime ${item.runtime}`);
   if (item.referenceStatus !== "current") fail(`${owner} reference is stale`);
-  if (typeof item.required !== "boolean") fail(`${owner} required must be boolean`);
+  if (typeof item.required !== "boolean")
+    fail(`${owner} required must be boolean`);
   if (item.classification === "approved-target" && item.required !== true)
     fail(`${owner} approved-target must be required`);
 }
@@ -120,7 +217,9 @@ for (const e of registry.entries) {
     fail(`${e.designId} bad classification ${e.classification}`);
   checkReferenceSource(e.designId, e);
   checkProvenance(e.designId, e);
-  if (!Array.isArray(e.states) || e.states.length === 0) fail(`${e.designId} missing required states`);
+  checkRequired(e.designId, e);
+  if (!Array.isArray(e.states) || e.states.length === 0)
+    fail(`${e.designId} missing required states`);
   if (e.browserTest && !existsSync(join(root, e.browserTest)))
     fail(`${e.designId} missing browserTest ${e.browserTest}`);
   if (["skipped", "deferred", "dropped"].includes(e.status) && !e.skipReason)
@@ -206,15 +305,39 @@ const boardIds = new Map();
 for (const e of registry.entries) {
   const boardId = e.penpot?.boardId ?? e.boardId;
   if (!boardId) fail(`${e.designId} missing boardId`);
-  if (boardIds.has(boardId)) fail(`duplicate boardId ${boardId} for ${boardIds.get(boardId)} and ${e.designId}`);
+  if (boardIds.has(boardId))
+    fail(
+      `duplicate boardId ${boardId} for ${boardIds.get(boardId)} and ${e.designId}`,
+    );
   boardIds.set(boardId, e.designId);
-  if (!e.test && !e.skipReason) fail(`${e.designId} has neither test nor skipReason`);
+  if (!e.test && !e.skipReason)
+    fail(`${e.designId} has neither test nor skipReason`);
 }
 const byClassification = {};
 const byStatus = {};
 for (const e of registry.entries) {
-  byClassification[e.classification] = (byClassification[e.classification] ?? 0) + 1;
+  byClassification[e.classification] =
+    (byClassification[e.classification] ?? 0) + 1;
   const status = e.status ?? "mapped";
   byStatus[status] = (byStatus[status] ?? 0) + 1;
 }
-console.log(`design-coverage: entries=${registry.entries.length} classifications=${JSON.stringify(byClassification)} statuses=${JSON.stringify(byStatus)} approvedTargets=${(registry.approvedTargets ?? []).length}`);
+console.log(
+  `design-coverage: entries=${registry.entries.length} classifications=${JSON.stringify(byClassification)} statuses=${JSON.stringify(byStatus)} approvedTargets=${(registry.approvedTargets ?? []).length}`,
+);
+const canonicalPath = join(root, "design/canonical-registry.json");
+if (!existsSync(canonicalPath))
+  fail(
+    "missing design/canonical-registry.json, regenerate from akho-frontend design:sync",
+  );
+const canonicalCopy = JSON.parse(readFileSync(canonicalPath, "utf8"));
+if (canonicalCopy.source?.repo !== "bhomaidan1990/akho-frontend")
+  fail("canonical copy source is not akho-frontend");
+checkCanonical(
+  registry,
+  "editor",
+  canonicalCopy.canonical,
+  canonicalCopy.source.canonicalHash,
+);
+console.log(
+  "design-canonical: PASS editor slice matches frontend canonical registry",
+);
