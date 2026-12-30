@@ -104,6 +104,8 @@ import {
 import { parseArgvInput } from "./shellPanelInput";
 import {
   addProblem,
+  ansiSegments,
+  logSegments,
   matchProblemsInText,
   problemCounts,
   replaceProblemsBySource,
@@ -4513,6 +4515,10 @@ function renderGit() {
   const count = gitBadgeCount(gitState);
   badge.hidden = count === 0;
   badge.textContent = String(count);
+  badge.parentElement?.parentElement?.setAttribute(
+    "aria-label",
+    count ? `Source Control, ${count} changes` : "Source Control",
+  );
   if (gitState?.isRepo) {
     const branch = byId("branch");
     branch.hidden = false;
@@ -4759,8 +4765,17 @@ async function refreshLogs(scrollToEnd = false) {
   const atEnd =
     scrollToEnd ||
     output.scrollTop + output.clientHeight >= output.scrollHeight - 40;
-  if (output.textContent !== text) {
-    output.textContent = text;
+  if (output.dataset.rawText !== text) {
+    output.dataset.rawText = text;
+    output.replaceChildren(
+      ...text.split("\n").flatMap((line, index, lines) => [
+        ...logSegments(line).map((segment) => {
+          const span = element("span", segment.className, segment.text);
+          return span;
+        }),
+        ...(index < lines.length - 1 ? [document.createTextNode("\n")] : []),
+      ]),
+    );
   }
   if (atEnd) {
     output.scrollTop = output.scrollHeight;
@@ -4915,17 +4930,31 @@ function renderProblems() {
     const row = element("button", "problem-row");
     row.type = "button";
     row.dataset.source = problem.source;
+    row.classList.add(`problem-${problem.severity}`);
+    row.setAttribute(
+      "aria-label",
+      `${problem.severity} from ${problem.source}: ${problem.message}`,
+    );
     row.append(
-      element("span", `problem-severity ${problem.severity}`, problem.severity),
+      element(
+        "span",
+        `problem-severity ${problem.severity}`,
+        `${problem.severity === "error" ? "⛔" : problem.severity === "warning" ? "⚠" : "ℹ"} ${problem.severity}`,
+      ),
       element("span", "problem-source", problem.source),
     );
     if (problem.file) {
       row.append(
-        element(
-          "span",
-          "problem-file",
-          `${problem.file}${problem.line ? `:${problem.line}` : ""}${problem.column ? `:${problem.column}` : ""}`,
-        ),
+        element("span", "problem-file", problem.file),
+        ...(problem.line
+          ? [
+              element(
+                "span",
+                "problem-location",
+                `:${problem.line}${problem.column ? `:${problem.column}` : ""}`,
+              ),
+            ]
+          : []),
       );
     }
     row.append(element("span", "problem-message", problem.message));
@@ -5079,6 +5108,7 @@ interface TerminalSession {
   id: string;
   name: string;
   pane: HTMLPreElement;
+  rawText: string;
   offset: number;
   exited: boolean;
   polling?: boolean;
@@ -5140,6 +5170,16 @@ function layoutTerminals() {
   }
 }
 
+function renderTerminal(session: TerminalSession) {
+  session.pane.replaceChildren(
+    ...ansiSegments(session.rawText).map((segment) => {
+      const span = element("span", segment.className, segment.text);
+      if (segment.style) span.setAttribute("style", segment.style);
+      return span;
+    }),
+  );
+}
+
 async function pollTerminal(session: TerminalSession) {
   if (session.polling) return;
   session.polling = true;
@@ -5151,9 +5191,8 @@ async function pollTerminal(session: TerminalSession) {
         session.pane.scrollTop + session.pane.clientHeight >=
         session.pane.scrollHeight - 40;
       const chunk = stripAnsi(result.data);
-      session.pane.textContent = (
-        (session.pane.textContent ?? "") + chunk
-      ).slice(-200000);
+      session.rawText = (session.rawText + result.data).slice(-200000);
+      renderTerminal(session);
       for (const problem of matchProblemsInText(chunk)) {
         ingestProblem(problem);
       }
@@ -5161,7 +5200,8 @@ async function pollTerminal(session: TerminalSession) {
     }
     if (result.exited !== null && !session.exited) {
       session.exited = true;
-      session.pane.textContent += `\n[process exited ${result.exited}]\n`;
+      session.rawText += `\n\x1b[33m[process exited ${result.exited}]\x1b[0m\n`;
+      renderTerminal(session);
     }
   } catch {
     // Session gone after kill or workspace switch.
@@ -5183,6 +5223,7 @@ async function newTerminal() {
     id,
     name: `bash ${terminalCounter}`,
     pane,
+    rawText: "",
     offset: 0,
     exited: false,
   };

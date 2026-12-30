@@ -132,3 +132,14 @@ test("Close Folder is disabled without an open workspace on every surface", () =
   assert.match(css, /#palette-list li\.disabled/);
   assert.match(css, /\.file-menu button:hover:not\(:disabled\)/);
 });
+
+test("Source Control rail is icon only with a larger codicon", () => {
+  const rail = index.match(/<nav id="workspace-nav"[\s\S]*?<\/nav>/)![0];
+  const button = rail.match(/<button[\s\S]*?data-command="toggle-git"[\s\S]*?<\/button>/)![0];
+  assert.match(button, /aria-label="Source Control"/);
+  assert.match(button, /title="Source Control"/);
+  assert.doesNotMatch(button, />\s*Git\s*</);
+  assert.match(css, /\.git-rail-button svg \{ width: 28px; height: 28px; \}/);
+  assert.match(css, /\.git-badge \{[\s\S]*?right: -11px;[\s\S]*?bottom: -7px;/);
+  assert.match(workbench, /Source Control, \$\{count\} changes/);
+});

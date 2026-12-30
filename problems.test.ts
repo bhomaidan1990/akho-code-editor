@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addProblem, matchProblemsInText, problemCounts, replaceProblemsBySource, toolStatusProblems } from "./problems.ts";
+import { addProblem, matchProblemsInText, problemCounts, replaceProblemsBySource, toolStatusProblems, ansiSegments, logSegments } from "./problems.ts";
 
 describe("problems", () => {
   it("matches tsc and lint output with file and line", () => {
@@ -65,5 +65,29 @@ describe("problems", () => {
     const once = addProblem([], problem, 1000);
     assert.equal(addProblem(once, problem, 2000), once);
     assert.equal(addProblem(once, problem, 9000).length, 1);
+  });
+});
+
+
+describe("panel colors", () => {
+  it("renders ANSI SGR as safe colored segments", () => {
+    const segments = ansiSegments("\x1b[1;32muser@host\x1b[0m:\x1b[34m/home/belal\x1b[0m \x1b[38;5;208mbranch\x1b[0m");
+    assert.deepEqual(segments.map((s) => [s.text, s.className]), [
+      ["user@host", "ansi-bold ansi-fg-green"],
+      [":", ""],
+      ["/home/belal", "ansi-fg-blue"],
+      [" ", ""],
+      ["branch", ""],
+    ]);
+    assert.match(segments[4].style ?? "", /color:rgb/);
+  });
+
+  it("colors log severity source path and time without changing text", () => {
+    const line = "2026-12-30T20:50:00Z ERROR [CodeReview] failed /home/belal/app.ts:12:3";
+    const segments = logSegments(line);
+    assert.equal(segments.map((s) => s.text).join(""), line);
+    assert.deepEqual(segments.filter((s) => s.className).map((s) => s.className), [
+      "log-time", "log-error", "log-source", "log-path",
+    ]);
   });
 });

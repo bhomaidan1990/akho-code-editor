@@ -134,3 +134,94 @@ export function problemCounts(problems: ProblemDiagnostic[]) {
   const info = problems.length - errors - warnings;
   return { errors, warnings, info, actionable: errors + warnings };
 }
+
+
+export interface PanelTextSegment {
+  text: string;
+  className: string;
+  style?: string;
+}
+
+const ansiNames = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+
+function ansi256(code: number): string {
+  if (code < 16) {
+    const base = ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"];
+    return base[code];
+  }
+  if (code >= 232) {
+    const v = 8 + (code - 232) * 10;
+    return `rgb(${v} ${v} ${v})`;
+  }
+  const n = code - 16;
+  const channel = (v: number) => (v ? v * 40 + 55 : 0);
+  return `rgb(${channel(Math.floor(n / 36))} ${channel(Math.floor(n / 6) % 6)} ${channel(n % 6)})`;
+}
+
+export function ansiSegments(input: string): PanelTextSegment[] {
+  const text = input
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n");
+  const segments: PanelTextSegment[] = [];
+  let classes = new Set<string>();
+  let style = "";
+  let last = 0;
+  const push = (value: string) => {
+    if (value) segments.push({ text: value, className: [...classes].join(" "), style: style || undefined });
+  };
+  for (const match of text.matchAll(/\x1b\[([0-9;?]*)([ -/]*)([@-~])/g)) {
+    push(text.slice(last, match.index));
+    last = match.index + match[0].length;
+    if (match[3] !== "m") continue;
+    const codes = (match[1] || "0").split(";").map((v) => Number(v || 0));
+    for (let i = 0; i < codes.length; i++) {
+      const code = codes[i];
+      if (code === 0) { classes = new Set(); style = ""; }
+      else if (code === 1) classes.add("ansi-bold");
+      else if (code === 2) classes.add("ansi-dim");
+      else if (code === 3) classes.add("ansi-italic");
+      else if (code === 4) classes.add("ansi-underline");
+      else if (code === 22) { classes.delete("ansi-bold"); classes.delete("ansi-dim"); }
+      else if (code === 23) classes.delete("ansi-italic");
+      else if (code === 24) classes.delete("ansi-underline");
+      else if (code >= 30 && code <= 37) { classes = new Set([...classes].filter((c) => !c.startsWith("ansi-fg-"))); classes.add(`ansi-fg-${ansiNames[code - 30]}`); }
+      else if (code >= 90 && code <= 97) { classes = new Set([...classes].filter((c) => !c.startsWith("ansi-fg-"))); classes.add(`ansi-fg-bright-${ansiNames[code - 90]}`); }
+      else if (code >= 40 && code <= 47) { classes = new Set([...classes].filter((c) => !c.startsWith("ansi-bg-"))); classes.add(`ansi-bg-${ansiNames[code - 40]}`); }
+      else if (code >= 100 && code <= 107) { classes = new Set([...classes].filter((c) => !c.startsWith("ansi-bg-"))); classes.add(`ansi-bg-bright-${ansiNames[code - 100]}`); }
+      else if (code === 39) classes = new Set([...classes].filter((c) => !c.startsWith("ansi-fg-")));
+      else if (code === 49) classes = new Set([...classes].filter((c) => !c.startsWith("ansi-bg-")));
+      else if ((code === 38 || code === 48) && codes[i + 1] === 5 && codes[i + 2] !== undefined) {
+        style = `${code === 38 ? "color" : "background-color"}:${ansi256(codes[i + 2])}`;
+        i += 2;
+      } else if ((code === 38 || code === 48) && codes[i + 1] === 2 && codes[i + 4] !== undefined) {
+        style = `${code === 38 ? "color" : "background-color"}:rgb(${codes[i + 2]} ${codes[i + 3]} ${codes[i + 4]})`;
+        i += 4;
+      }
+    }
+  }
+  push(text.slice(last).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, ""));
+  return segments;
+}
+
+export function logSegments(line: string): PanelTextSegment[] {
+  const pattern = /(\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b|\b\d{2}:\d{2}:\d{2}\b|\b(?:ERROR|ERR|FATAL|WARN(?:ING)?|INFO|DEBUG|TRACE)\b|\[[A-Za-z][\w .-]{1,40}\]|\/(?:[\w.@-]+)(?:\/[\w.@-]+)+(?::\d+(?::\d+)?)?|\b[\w./-]+\.[A-Za-z]{1,8}:\d+(?::\d+)?\b)/g;
+  const segments: PanelTextSegment[] = [];
+  let last = 0;
+  for (const match of line.matchAll(pattern)) {
+    if (match.index > last) segments.push({ text: line.slice(last, match.index), className: "" });
+    const value = match[0];
+    const upper = value.toUpperCase();
+    const className = /^(ERROR|ERR|FATAL)$/.test(upper) ? "log-error"
+      : /^WARN/.test(upper) ? "log-warning"
+      : upper === "INFO" ? "log-info"
+      : /^(DEBUG|TRACE)$/.test(upper) ? "log-debug"
+      : value.startsWith("[") ? "log-source"
+      : value.includes("/") ? "log-path"
+      : "log-time";
+    segments.push({ text: value, className });
+    last = match.index + value.length;
+  }
+  if (last < line.length) segments.push({ text: line.slice(last), className: "" });
+  return segments.length ? segments : [{ text: line, className: "" }];
+}

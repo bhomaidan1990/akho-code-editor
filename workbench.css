@@ -3477,10 +3477,12 @@ html {
 /* VSCode Source Control, simple codicon style */
 #workspace-nav svg { width: 20px; height: 20px; }
 .rail-icon-wrap { position: relative; display: grid; place-items: center; }
+#workspace-nav .git-rail-button { min-height: 52px; justify-content: center; }
+#workspace-nav .git-rail-button svg { width: 28px; height: 28px; }
 .git-badge {
   position: absolute;
-  right: -9px;
-  bottom: -5px;
+  right: -11px;
+  bottom: -7px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -3559,3 +3561,37 @@ html {
 .git-graph-row { min-height: 34px; border-radius: 4px; }
 .git-stash-box { min-height: 28px; border-radius: 4px; }
 
+
+/* VSCode panel colors: terminal ANSI, Problems severity, Logs syntax */
+.terminal-pane, #logs-output { background: #1e1e1e; color: #cccccc; }
+.ansi-bold { font-weight: 700; } .ansi-dim { opacity: .65; }
+.ansi-italic { font-style: italic; } .ansi-underline { text-decoration: underline; }
+.ansi-fg-black { color: #000; } .ansi-fg-red { color: #cd3131; }
+.ansi-fg-green { color: #0dbc79; } .ansi-fg-yellow { color: #e5e510; }
+.ansi-fg-blue { color: #2472c8; } .ansi-fg-magenta { color: #bc3fbc; }
+.ansi-fg-cyan { color: #11a8cd; } .ansi-fg-white { color: #e5e5e5; }
+.ansi-fg-bright-black { color: #666; } .ansi-fg-bright-red { color: #f14c4c; }
+.ansi-fg-bright-green { color: #23d18b; } .ansi-fg-bright-yellow { color: #f5f543; }
+.ansi-fg-bright-blue { color: #3b8eea; } .ansi-fg-bright-magenta { color: #d670d6; }
+.ansi-fg-bright-cyan { color: #29b8db; } .ansi-fg-bright-white { color: #fff; }
+.ansi-bg-black { background: #000; } .ansi-bg-red { background: #cd3131; }
+.ansi-bg-green { background: #0dbc79; } .ansi-bg-yellow { background: #e5e510; }
+.ansi-bg-blue { background: #2472c8; } .ansi-bg-magenta { background: #bc3fbc; }
+.ansi-bg-cyan { background: #11a8cd; } .ansi-bg-white { background: #e5e5e5; }
+.ansi-bg-bright-black { background: #666; } .ansi-bg-bright-red { background: #f14c4c; }
+.ansi-bg-bright-green { background: #23d18b; } .ansi-bg-bright-yellow { background: #f5f543; }
+.ansi-bg-bright-blue { background: #3b8eea; } .ansi-bg-bright-magenta { background: #d670d6; }
+.ansi-bg-bright-cyan { background: #29b8db; } .ansi-bg-bright-white { background: #fff; }
+.log-time { color: #858585; } .log-error { color: #f48771; font-weight: 700; }
+.log-warning { color: #cca700; font-weight: 700; } .log-info { color: #75beff; font-weight: 700; }
+.log-debug { color: #b180d7; font-weight: 700; }
+.log-source { color: #4ec9b0; } .log-path { color: #9cdcfe; text-decoration: underline dotted; }
+.problem-row { border-left: 3px solid transparent; }
+.problem-row.problem-error { border-left-color: #f14c4c; background: rgb(241 76 76 / 7%); }
+.problem-row.problem-warning { border-left-color: #cca700; background: rgb(204 167 0 / 7%); }
+.problem-row.problem-info { border-left-color: #3794ff; background: rgb(55 148 255 / 6%); }
+.problem-severity { width: auto; min-width: 76px; font-weight: 700; }
+.problem-severity.error { color: #f48771; } .problem-severity.warning { color: #cca700; }
+.problem-severity.info { color: #75beff; }
+.problem-source { min-width: 0; padding: 1px 6px; border-radius: 999px; background: rgb(78 201 176 / 14%); color: #4ec9b0; text-transform: none; }
+.problem-file { color: #9cdcfe; } .problem-location { margin-left: -8px; color: #858585; font: 11px var(--font-mono); }
