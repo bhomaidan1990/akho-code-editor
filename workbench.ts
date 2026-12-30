@@ -3368,7 +3368,8 @@ async function renderProviders() {
         element(
           "span",
           "provider-name",
-          ssh
+          provider.title &&
+            !["OpenAI", "Custom provider"].includes(provider.title)
             ? provider.title
             : (providerLabels[
                 provider.apiBase && provider.provider === "openai"
@@ -3405,7 +3406,7 @@ async function renderProviders() {
       subline.textContent =
         provider.provider === "ollama"
           ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
-          : `${host} · ${
+          : `${host} · ${provider.models.join(", ")} · ${
               provider.hasKey
                 ? info.canStoreKeys
                   ? "key in system keychain"
