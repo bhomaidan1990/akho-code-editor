@@ -385,6 +385,7 @@ let reviewChanges: monaco.editor.ILineChange[] | undefined;
 let reviewTabState: ReviewTabState = { txIds: [] };
 const reviewTabsByScope = new Map<string, ReviewTabState>();
 const reviewUndo = new Map<string, string[]>();
+const reviewAccepted = new Map<string, Set<number>>();
 
 function reviewTabScopeKey(
   projectId: string | null = activeProjectId,
@@ -1758,7 +1759,7 @@ function renderChanges() {
       : "No changes left";
     renderStats(changes);
   }
-  for (const id of ["previous-change", "next-change", "reject-change"]) {
+  for (const id of ["previous-change", "next-change", "reject-change", "accept-change"]) {
     byId<HTMLButtonElement>(id).disabled = reviewChanges?.length === 0;
   }
   byId<HTMLButtonElement>("undo-change").disabled = !reviewUndo.get(
@@ -1804,6 +1805,29 @@ function rejectCurrentChange() {
   );
 }
 
+function acceptCurrentChange() {
+  if (!diffEditor || !review || !reviewChanges?.length) return;
+  const line = diffEditor.getModifiedEditor().getPosition()?.lineNumber ?? 1;
+  const index = changeAt(reviewChanges, line);
+  const key = reviewKey(review);
+  const accepted = reviewAccepted.get(key) ?? new Set<number>();
+  accepted.add(index);
+  reviewAccepted.set(key, accepted);
+  if (accepted.size >= reviewChanges.length) {
+    reviewAccepted.delete(key);
+    if (review.txId && reviewScope?.txIds.includes(review.txId) && activeProjectId) {
+      desktop.settleDiff(true, {
+        sessionId: reviewScope.sessionId,
+        txId: review.txId,
+        workspaceId: activeProjectId,
+      });
+    }
+    return;
+  }
+  goToChange(1);
+  renderChanges();
+}
+
 function undoRejectedChange() {
   if (!review || !reviewChanges) return;
   const content = reviewUndo.get(reviewKey(review))?.pop();
@@ -1820,6 +1844,20 @@ function renderReviewTitle(state: ApplyState, path: string) {
       : "";
   byId("review-file").textContent =
     path + (state.kind === "create" ? " (new file)" : "") + pendingLabel;
+  const list = byId<HTMLSelectElement>("review-file-list");
+  list.replaceChildren(
+    ...pending.map((item) => {
+      const option = document.createElement("option");
+      option.value = reviewKey(item);
+      option.textContent = toRelative(item.filepath ?? "");
+      option.selected = reviewKey(item) === reviewKey(state);
+      return option;
+    }),
+  );
+  list.onchange = () => {
+    const next = pending.find((item) => reviewKey(item) === list.value);
+    if (next) openReviewTab(next);
+  };
 }
 
 function renderReview(selected?: ApplyState) {
@@ -5437,6 +5475,7 @@ async function init() {
   byId("previous-change").onclick = () => goToChange(-1);
   byId("next-change").onclick = () => goToChange(1);
   byId("reject-change").onclick = rejectCurrentChange;
+  byId("accept-change").onclick = acceptCurrentChange;
   byId("undo-change").onclick = undoRejectedChange;
 
   const reviewShortcuts: Record<string, () => void> = {

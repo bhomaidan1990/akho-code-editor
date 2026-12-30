@@ -183,6 +183,7 @@
               Hide
             </button>
             <span id="review-file"></span>
+            <select id="review-file-list" aria-label="Pending review files"></select>
             <span id="review-stats"></span>
             <span id="review-change" role="status"></span>
             <button
@@ -208,6 +209,13 @@
               </svg>
             </button>
             <button
+              id="accept-change"
+              class="button"
+              title="Accept only this change"
+            >
+              Accept change
+            </button>
+            <button
               id="reject-change"
               class="button"
               aria-keyshortcuts="Alt+Backspace"
@@ -230,7 +238,7 @@
               aria-keyshortcuts="Control+Shift+Backspace"
               title="Reject the whole edit (Ctrl Shift Backspace)"
             >
-              Reject
+              Reject file
             </button>
             <button
               id="accept"
@@ -238,7 +246,7 @@
               aria-keyshortcuts="Control+Enter"
               title="Accept the changes shown (Ctrl Enter)"
             >
-              Accept
+              Accept file
             </button>
           </div>
           <div id="editor-groups">
