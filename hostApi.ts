@@ -169,6 +169,8 @@ export interface ProviderInfo {
   hasKey: boolean;
   ssh?: SshConnection;
   sshStatus?: SshStatus;
+  origin?: "ssh";
+  originName?: string;
 }
 
 export interface PlaintextSecretInfo {
@@ -991,6 +993,8 @@ export function createHostApi(): HostApi {
           models: [entry.model],
           apiBase: entry.apiBase,
           hasKey: Boolean(entry.hasKey),
+          origin: (entry as any).origin,
+          originName: (entry as any).originName,
         })),
       };
     },

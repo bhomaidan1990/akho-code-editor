@@ -3438,10 +3438,11 @@ async function renderProviders() {
           test.disabled = false;
         }
       };
-      const kind = ssh
-        ? "ssh"
-        : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
-            .kind;
+      const kind =
+        ssh || provider.origin === "ssh"
+          ? "ssh"
+          : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
+              .kind;
       if (ssh) {
         const port = sshStatus?.port ?? ssh.localPort;
         subline.textContent =
@@ -3477,7 +3478,7 @@ async function renderProviders() {
           `server-badge ${kind}`,
           {
             local: "Local",
-            ssh: "SSH",
+            ssh: provider.originName ? `SSH·${provider.originName}` : "SSH",
             remote: "Remote",
             cloud: "Cloud",
           }[kind],
