@@ -2612,6 +2612,44 @@ html {
   font-size: 12.5px;
   color: var(--muted);
 }
+.plan-task-meta {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.plan-meta-label {
+  margin: 0 0 2px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+.plan-task-meta ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.plan-preview code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 560px) {
+  #plan-preview {
+    padding: 16px 12px 32px;
+  }
+  .plan-header {
+    padding: 14px;
+  }
+  .plan-preview h1 {
+    font-size: 20px;
+  }
+  .plan-task {
+    flex-wrap: wrap;
+  }
+  .plan-task-body {
+    flex-basis: calc(100% - 26px);
+  }
+  .plan-status-text {
+    margin-left: 26px;
+  }
+}
 .plan-status-text {
   flex: none;
   margin-left: auto;

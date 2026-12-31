@@ -153,9 +153,26 @@ export function renderPlanPreview(markdown: string): string {
     `<li class="plan-task is-${status}${extraClass}" data-status="${status}"><span class="plan-rail" aria-hidden="true"><span class="plan-dot"></span></span><div class="plan-task-body"><p class="plan-task-title">${inline(rowTitle)}</p>${detailsHtml}</div><span class="plan-status-text">${PLAN_STATUS_LABELS[status]}</span></li>`;
   const tasksHtml = tasks
     .map((task) => {
-      const details = task.details
-        .filter((line) => !line.startsWith("Continue files:"))
+      const description = task.details
+        .filter((line) => !line.startsWith("Continue "))
         .map((line) => `<p class="plan-task-detail">${inline(line)}</p>`)
+        .join("");
+      const acceptance = task.details
+        .filter((line) => line.startsWith("Continue acceptance:"))
+        .map(
+          (line) =>
+            `<li>${inline(line.replace("Continue acceptance:", "").trim())}</li>`,
+        )
+        .join("");
+      const acceptanceHtml = acceptance
+        ? `<div class="plan-task-meta"><p class="plan-meta-label">Acceptance</p><ul>${acceptance}</ul></div>`
+        : "";
+      const result = task.details
+        .filter((line) => line.startsWith("Continue result:"))
+        .map(
+          (line) =>
+            `<p class="plan-task-detail plan-result">${inline(line.replace("Continue result:", "Result:").trim())}</p>`,
+        )
         .join("");
       const files = task.details
         .filter((line) => line.startsWith("Continue files:"))
@@ -164,7 +181,7 @@ export function renderPlanPreview(markdown: string): string {
             `<p class="plan-task-detail plan-files">${inline(line.replace("Continue files:", "Files:"))}</p>`,
         )
         .join("");
-      return rowHtml(task.title, task.status, details + files);
+      return rowHtml(task.title, task.status, description + acceptanceHtml + result + files);
     })
     .join("");
   // Validation is a final fresh session after the tasks. PLAN.md only
