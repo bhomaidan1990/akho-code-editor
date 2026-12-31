@@ -42,10 +42,15 @@ export function mountWorkspaceSplit(
       const explorer = Math.round(
         Math.min(340, Math.max(300, window.innerWidth * 0.22)),
       );
-      const chat = Math.round(Math.min(580, window.innerWidth * 0.34));
+      const stored = Number(localStorage.getItem("akho-chat-width"));
+      const chat = Math.round(
+        Number.isFinite(stored) && stored >= 280
+          ? Math.min(stored, host.clientWidth - (showExplorer ? explorer : 0))
+          : Math.min(580, window.innerWidth * 0.34),
+      );
       sizes = [
         explorer,
-        host.clientWidth - (showExplorer ? explorer : 0) - chat,
+        Math.max(0, host.clientWidth - (showExplorer ? explorer : 0) - chat),
         chat,
       ];
     }
@@ -57,6 +62,12 @@ export function mountWorkspaceSplit(
           defaultSizes={sizes}
           proportionalLayout={false}
           separator={false}
+          onChange={(next) => {
+            sizes = next;
+            if (next[2] >= 280) {
+              localStorage.setItem("akho-chat-width", String(Math.round(next[2])));
+            }
+          }}
         >
           <Allotment.Pane
             visible={showExplorer}
@@ -66,11 +77,11 @@ export function mountWorkspaceSplit(
           >
             <Adopt node={panes.explorer} />
           </Allotment.Pane>
-          <Allotment.Pane minSize={240} priority={LayoutPriority.High}>
+          <Allotment.Pane minSize={0} priority={LayoutPriority.High}>
             <Adopt node={panes.editor} />
           </Allotment.Pane>
           <Allotment.Pane
-            minSize={320}
+            minSize={280}
             preferredSize={chat}
             priority={LayoutPriority.Low}
           >
@@ -86,6 +97,16 @@ export function mountWorkspaceSplit(
     render();
   }).observe(host);
   const paneWidth = (node: HTMLElement) => node.parentElement!.offsetWidth;
+  host.addEventListener("dblclick", (event) => {
+    const target = event.target as HTMLElement;
+    if (!target.closest('[class*="sash"]')) return;
+    const explorer = showExplorer ? paneWidth(panes.explorer) : 0;
+    const chat = paneWidth(panes.chat);
+    const full = host.clientWidth - explorer;
+    const nextChat = chat >= full - 8 ? Math.min(420, full) : full;
+    handle.current?.resize([explorer, full - nextChat, nextChat]);
+    localStorage.setItem("akho-chat-width", String(Math.round(nextChat)));
+  });
   return {
     setExplorerVisible(visible) {
       showExplorer = visible;
