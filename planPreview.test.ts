@@ -109,3 +109,25 @@ test("live rerender changes status, side line class, and progress", () => {
   assert.match(after, /2 \/ 6 done/);
   assert.match(after, /plan-task is-completed" data-status="completed"/);
 });
+
+test("empty internal meta and section internal lines stay hidden", () => {
+  const html = renderPlanPreview(`# Clean
+<!-- continue-plan: {"id":"p2","status":"draft"} -->
+## Objective
+Ship cleanly.
+Continue check: secret-command
+## Summary
+Continue depends on: task-9
+Visible summary.
+## Tasks
+- [ ] Only task <!-- continue-task: {"id":"1","status":"pending"} -->
+  Continue acceptance:
+  Continue result:
+  Continue files:
+  Continue check: secret-command
+`);
+  assert.doesNotMatch(html, /Continue|secret-command|task-9/);
+  assert.doesNotMatch(html, /Acceptance|Result:|Files:/);
+  assert.match(html, /Visible summary/);
+  assert.match(html, /Only task/);
+});

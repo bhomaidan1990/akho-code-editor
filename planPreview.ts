@@ -127,9 +127,14 @@ export function renderPlanPreview(markdown: string): string {
   const percent = tasks.length
     ? Math.round((100 * completed) / tasks.length)
     : 0;
-  const objective = (sections.get("Objective") ?? []).filter(Boolean);
+  const objective = (sections.get("Objective") ?? []).filter(
+    (line) => line && !line.startsWith("Continue "),
+  );
   const sectionHtml = (name: string) => {
-    const body = sections.get(name)?.filter(Boolean) ?? [];
+    const body =
+      sections
+        .get(name)
+        ?.filter((line) => line && !line.startsWith("Continue ")) ?? [];
     if (!body.length) return "";
     const items = body
       .map((line) =>
@@ -159,26 +164,29 @@ export function renderPlanPreview(markdown: string): string {
         .join("");
       const acceptance = task.details
         .filter((line) => line.startsWith("Continue acceptance:"))
-        .map(
-          (line) =>
-            `<li>${inline(line.replace("Continue acceptance:", "").trim())}</li>`,
-        )
+        .map((line) => line.replace("Continue acceptance:", "").trim())
+        .filter(Boolean)
+        .map((line) => `<li>${inline(line)}</li>`)
         .join("");
       const acceptanceHtml = acceptance
         ? `<div class="plan-task-meta"><p class="plan-meta-label">Acceptance</p><ul>${acceptance}</ul></div>`
         : "";
       const result = task.details
         .filter((line) => line.startsWith("Continue result:"))
+        .map((line) => line.replace("Continue result:", "").trim())
+        .filter(Boolean)
         .map(
           (line) =>
-            `<p class="plan-task-detail plan-result">${inline(line.replace("Continue result:", "Result:").trim())}</p>`,
+            `<p class="plan-task-detail plan-result">${inline(`Result: ${line}`)}</p>`,
         )
         .join("");
       const files = task.details
         .filter((line) => line.startsWith("Continue files:"))
+        .map((line) => line.replace("Continue files:", "").trim())
+        .filter(Boolean)
         .map(
           (line) =>
-            `<p class="plan-task-detail plan-files">${inline(line.replace("Continue files:", "Files:"))}</p>`,
+            `<p class="plan-task-detail plan-files">${inline(`Files: ${line}`)}</p>`,
         )
         .join("");
       return rowHtml(task.title, task.status, description + acceptanceHtml + result + files);
