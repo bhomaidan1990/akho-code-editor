@@ -2153,7 +2153,16 @@ export function createHostApi(): HostApi {
       return { ok: true };
     },
     async saveLogs() {
-      return { ok: false };
+      const text = await host.readLogs();
+      const url = URL.createObjectURL(
+        new Blob([text], { type: "text/plain" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "akho-logs.txt";
+      link.click();
+      URL.revokeObjectURL(url);
+      return { ok: true, path: "akho-logs.txt" };
     },
     async listPlaintextSecrets() {
       return [];

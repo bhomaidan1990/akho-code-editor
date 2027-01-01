@@ -417,19 +417,90 @@
           ></div>
         </div>
         <div id="panel-logs" class="panel-body" role="tabpanel" hidden>
-          <div class="shell-head">
+          <div class="shell-head logs-head">
             <span class="muted"
               >Errors and status from the app and its engine</span
             >
+            <input
+              type="search"
+              id="logs-search"
+              name="logs-search"
+              autocomplete="off"
+              placeholder="Search logs"
+              aria-label="Search logs"
+            />
+            <select
+              id="logs-severity"
+              name="logs-severity"
+              autocomplete="off"
+              aria-label="Filter logs by severity"
+            >
+              <option value="all">All severities</option>
+              <option value="error">Errors</option>
+              <option value="warning">Warnings</option>
+              <option value="info">Info</option>
+              <option value="debug">Debug</option>
+              <option value="other">Other</option>
+            </select>
+            <select
+              id="logs-source"
+              name="logs-source"
+              autocomplete="off"
+              aria-label="Filter logs by source"
+            >
+              <option value="all">All sources</option>
+            </select>
+            <span id="logs-count" class="muted" aria-live="polite"></span>
             <div class="spacer"></div>
-            <button type="button" id="logs-copy" class="button secondary small">
-              Copy
+            <button
+              type="button"
+              id="logs-pause"
+              class="button secondary small"
+              aria-pressed="false"
+              title="Pause log updates"
+            >
+              Pause
             </button>
-            <button type="button" id="logs-save" class="button secondary small">
-              Save
+            <button
+              type="button"
+              id="logs-clear"
+              class="button secondary small"
+              title="Clear the log view, new entries still appear"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              id="logs-restore"
+              class="button secondary small"
+              title="Restore cleared log entries"
+              hidden
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              id="logs-copy"
+              class="button secondary small"
+              title="Copy the filtered log entries shown"
+            >
+              Copy filtered
+            </button>
+            <button
+              type="button"
+              id="logs-save"
+              class="button secondary small"
+              title="Save the filtered log entries shown"
+            >
+              Save filtered
             </button>
           </div>
-          <pre id="logs-output" tabindex="0" aria-label="Logs"></pre>
+          <div
+            id="logs-output"
+            tabindex="0"
+            aria-label="Logs"
+            role="log"
+          ></div>
         </div>
         <div
           id="panel-plan-execution"

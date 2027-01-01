@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   isManagedPlanPath,
+  managedPlanDeleteWarning,
+  managedPlanId,
   PLAN_STATUS_LABELS,
   renderPlanPreview,
 } from "./planPreview.ts";
@@ -130,4 +132,34 @@ Visible summary.
   assert.doesNotMatch(html, /Acceptance|Result:|Files:/);
   assert.match(html, /Visible summary/);
   assert.match(html, /Only task/);
+});
+
+
+test("human delete action only for managed plans, active warning clear", () => {
+  assert.equal(managedPlanId(".continue/plans/p1/PLAN.md"), "p1");
+  assert.equal(managedPlanId("docs/PLAN.md"), undefined);
+  assert.equal(managedPlanDeleteWarning("docs/PLAN.md"), undefined);
+  assert.match(
+    managedPlanDeleteWarning(".continue/plans/p1/PLAN.md") ?? "",
+    /Delete managed plan p1/,
+  );
+  assert.match(
+    managedPlanDeleteWarning(".continue/plans/p1/PLAN.md", {
+      active: true,
+      running: true,
+    }) ?? "",
+    /active plan.*run is in progress/i,
+  );
+  const html = renderPlanPreview(markdown, {
+    path: ".continue/plans/p1/PLAN.md",
+    active: true,
+    running: true,
+  });
+  assert.match(html, /data-plan-delete="\.continue\/plans\/p1\/PLAN\.md"/);
+  assert.match(html, /aria-label="Delete managed plan p1"/);
+  assert.doesNotMatch(renderPlanPreview(markdown), /data-plan-delete/);
+  assert.doesNotMatch(
+    renderPlanPreview(markdown, { path: "docs/PLAN.md" }),
+    /data-plan-delete/,
+  );
 });

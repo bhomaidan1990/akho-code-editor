@@ -95,7 +95,12 @@ import {
   ollamaParallelSaveStatus,
   validateOllamaParallelSettings,
 } from "./ollamaParallelSettings.ts";
-import { isManagedPlanPath, renderPlanPreview } from "./planPreview";
+import {
+  isManagedPlanPath,
+  managedPlanDeleteWarning,
+  planMarkdownStatus,
+  renderPlanPreview,
+} from "./planPreview";
 import { renderPlanPanel } from "./planPanel";
 import {
   changeAt,
@@ -124,7 +129,13 @@ import { parseArgvInput } from "./shellPanelInput";
 import {
   addProblem,
   ansiSegments,
+  filterLogEntries,
+  formatLogEntries,
   logSegments,
+  logSources,
+  parseLogEntries,
+  type LogEntry,
+  type LogSeverity,
   matchProblemsInText,
   problemCounts,
   replaceProblemsBySource,
@@ -722,12 +733,34 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
   if (binary) view.binaryName.textContent = binary.path;
   const plan = !review && tab?.planPreview ? tab : undefined;
   view.planPreview.hidden = !plan;
-  if (plan && view.planPreview.dataset.path !== plan.path) {
-    view.planPreview.dataset.path = plan.path;
-    view.planPreview.innerHTML = renderPlanPreview(plan.model.getValue());
+  if (plan) {
+    const content = plan.model.getValue();
+    const active = isActivePlanPath(plan.path);
+    const running = active && planPanelState?.running === true;
+    let hash = 0;
+    for (let i = 0; i < content.length; i++) {
+      hash = (hash * 31 + content.charCodeAt(i)) | 0;
+    }
+    const renderKey = `${plan.path}|${hash}|${active}|${running}`;
+    if (view.planPreview.dataset.renderKey !== renderKey) {
+      view.planPreview.dataset.path = plan.path;
+      view.planPreview.dataset.renderKey = renderKey;
+      view.planPreview.innerHTML = renderPlanPreview(content, {
+        path: plan.path,
+        active,
+        running,
+      });
+    }
+    const deleteButton =
+      view.planPreview.querySelector<HTMLButtonElement>("[data-plan-delete]");
+    if (deleteButton) {
+      deleteButton.onclick = () =>
+        void deleteManagedPlan(deleteButton.dataset.planDelete ?? plan.path);
+    }
   }
   if (!plan) {
     delete view.planPreview.dataset.path;
+    delete view.planPreview.dataset.renderKey;
     view.planPreview.replaceChildren();
   }
   view.editorHost.style.display =
@@ -2168,6 +2201,46 @@ async function renameExplorerFile(path: string) {
   }
 }
 
+function isActivePlanPath(path: string): boolean {
+  const activePath = planPanelState?.markdownPath?.replaceAll("\\", "/");
+  if (!activePath) return false;
+  const normalized = path.replaceAll("\\", "/");
+  return (
+    activePath === normalized ||
+    activePath.endsWith(`/${normalized}`) ||
+    normalized.endsWith(`/${activePath}`)
+  );
+}
+
+async function deleteManagedPlan(path: string) {
+  const tab = openTabForPath(path);
+  const warning = managedPlanDeleteWarning(path, {
+    active: isActivePlanPath(path),
+    running: isActivePlanPath(path) && planPanelState?.running === true,
+    status: tab ? planMarkdownStatus(tab.model.getValue()) : undefined,
+  });
+  if (!warning) {
+    noticeGentle("Only managed plan files can be deleted this way.");
+    return;
+  }
+  const choice = await askGentle("Delete managed plan?", warning, [
+    { id: "cancel", label: "Cancel" },
+    { id: "delete", label: "Delete managed plan", primary: true },
+  ]);
+  if (choice !== "delete") return;
+  try {
+    await desktop.deleteFile(path);
+    if (tab) await closeTabEverywhere(tab);
+    await renderDir(".", tree, 0);
+    watchOpenDirs();
+    void refreshGit();
+  } catch (error) {
+    noticeGentle(
+      error instanceof Error ? error.message : "Could not delete managed plan.",
+    );
+  }
+}
+
 async function deleteExplorerFile(path: string) {
   const tab = openTabForPath(path);
   if (tab && tab.model.getAlternativeVersionId() !== tab.savedVersion) {
@@ -2223,19 +2296,26 @@ async function createExplorerFile(directory: string) {
 
 function openExplorerContextActions(path: string, isDirectory: boolean) {
   selectedExplorerDirectory = explorerDirectoryForEntry(path, isDirectory);
+  const managedPlan = !isDirectory && isManagedPlanPath(path);
   const choices: GentleChoice[] = isDirectory
     ? [
         { id: "create", label: "New File" },
         { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
         { id: "cancel", label: "Cancel" },
       ]
-    : [
-        { id: "create", label: "New File in Folder" },
-        { id: "rename", label: "Rename" },
-        { id: "delete", label: "Delete", primary: true },
-        { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
-        { id: "cancel", label: "Cancel" },
-      ];
+    : managedPlan
+      ? [
+          { id: "delete", label: "Delete managed plan", primary: true },
+          { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
+          { id: "cancel", label: "Cancel" },
+        ]
+      : [
+          { id: "create", label: "New File in Folder" },
+          { id: "rename", label: "Rename" },
+          { id: "delete", label: "Delete", primary: true },
+          { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
+          { id: "cancel", label: "Cancel" },
+        ];
   void askGentle(
     isDirectory ? "Folder actions" : "File actions",
     path,
@@ -2246,7 +2326,8 @@ function openExplorerContextActions(path: string, isDirectory: boolean) {
     } else if (action === "rename" && !isDirectory) {
       void renameExplorerFile(path);
     } else if (action === "delete" && !isDirectory) {
-      void deleteExplorerFile(path);
+      if (isManagedPlanPath(path)) void deleteManagedPlan(path);
+      else void deleteExplorerFile(path);
     } else if (action === "close-folder" && activeProjectId) {
       runShortcut("close-folder");
     }
@@ -4851,6 +4932,7 @@ let gitCommitText: string | undefined;
 let gitBusy = false;
 let gitMessage = "";
 let gitVisible = false;
+let gitShowManagedPlans = false;
 let gitModels:
   | { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }
   | undefined;
@@ -4858,7 +4940,7 @@ let gitRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 function renderGit() {
   const badge = byId("git-badge");
-  const count = gitBadgeCount(gitState);
+  const count = gitBadgeCount(gitState, gitShowManagedPlans);
   badge.hidden = count === 0;
   badge.textContent = String(count);
   badge.parentElement?.parentElement?.setAttribute(
@@ -4885,6 +4967,12 @@ function renderGit() {
       openDiff: openGitDiff,
       closeDiff: closeGitDiff,
       refresh: refreshGit,
+      showManagedPlans: gitShowManagedPlans,
+      onToggleManagedPlans: (show) => {
+        gitShowManagedPlans = show;
+        renderGit();
+      },
+      deleteManagedPlan,
     },
   );
   syncChatBounds();
@@ -5105,27 +5193,131 @@ function showLogs() {
   showPanel("logs");
 }
 
-async function refreshLogs(scrollToEnd = false) {
-  const output = byId<HTMLPreElement>("logs-output");
-  const text = (await desktop.readLogs()) || "No log entries yet.";
+let logsRawText = "";
+let logsClearedText: string | null = null;
+let logsPaused = false;
+let logsFiltered: LogEntry[] = [];
+
+function visibleLogText(): string {
+  if (logsClearedText === null) return logsRawText;
+  return logsRawText.startsWith(logsClearedText)
+    ? logsRawText.slice(logsClearedText.length)
+    : logsRawText;
+}
+
+function renderLogs(scrollToEnd = false) {
+  const output = byId<HTMLDivElement>("logs-output");
   const atEnd =
     scrollToEnd ||
     output.scrollTop + output.clientHeight >= output.scrollHeight - 40;
-  if (output.dataset.rawText !== text) {
-    output.dataset.rawText = text;
+  const entries = parseLogEntries(visibleLogText());
+  const sourceSelect = byId<HTMLSelectElement>("logs-source");
+  const sources = logSources(entries);
+  const sourceKey = sources.join("\n");
+  if (sourceSelect.dataset.sources !== sourceKey) {
+    const selected = sourceSelect.value || "all";
+    sourceSelect.dataset.sources = sourceKey;
+    sourceSelect.replaceChildren(
+      ...["all", ...sources].map((source) => {
+        const option = document.createElement("option");
+        option.value = source;
+        option.textContent = source === "all" ? "All sources" : source;
+        return option;
+      }),
+    );
+    sourceSelect.value = sources.includes(selected) ? selected : "all";
+  }
+  logsFiltered = filterLogEntries(entries, {
+    query: byId<HTMLInputElement>("logs-search").value,
+    severity: byId<HTMLSelectElement>("logs-severity").value as
+      | LogSeverity
+      | "all",
+    source: sourceSelect.value,
+  });
+  const notes = [
+    logsPaused ? "paused" : "",
+    logsClearedText !== null ? "cleared entries hidden" : "",
+  ].filter(Boolean);
+  byId("logs-count").textContent =
+    `${logsFiltered.length} of ${entries.length} entries` +
+    (notes.length ? ` (${notes.join(", ")})` : "");
+  if (!logsFiltered.length) {
     output.replaceChildren(
-      ...text.split("\n").flatMap((line, index, lines) => [
-        ...logSegments(line).map((segment) => {
-          const span = element("span", segment.className, segment.text);
-          return span;
-        }),
-        ...(index < lines.length - 1 ? [document.createTextNode("\n")] : []),
-      ]),
+      element(
+        "p",
+        "muted logs-empty",
+        entries.length
+          ? "No log entries match the current filters."
+          : "No log entries yet.",
+      ),
+    );
+  } else {
+    output.replaceChildren(
+      ...logsFiltered.map((entry) => {
+        const row = element("div", `log-row log-row-${entry.severity}`);
+        const summary = element("span", "log-summary");
+        summary.append(
+          ...logSegments(entry.summary).map((segment) =>
+            element("span", segment.className, segment.text),
+          ),
+        );
+        row.append(
+          element(
+            "span",
+            `log-severity log-severity-${entry.severity}`,
+            entry.severity.toUpperCase(),
+          ),
+          element("span", "log-source-name", entry.source),
+          summary,
+        );
+        if (entry.count > 1) {
+          const badge = element("span", "log-count", `x${entry.count}`);
+          badge.title = `Repeated ${entry.count} times`;
+          badge.setAttribute(
+            "aria-label",
+            `Repeated ${entry.count} times`,
+          );
+          row.append(badge);
+        }
+        if (entry.detail || entry.raw.trim().startsWith("{")) {
+          const details = element("details", "log-raw");
+          details.append(
+            element("summary", "", "Raw"),
+            element("pre", "", entry.raw),
+          );
+          row.append(details);
+        }
+        return row;
+      }),
     );
   }
-  if (atEnd) {
-    output.scrollTop = output.scrollHeight;
+  if (atEnd) output.scrollTop = output.scrollHeight;
+}
+
+async function refreshLogs(scrollToEnd = false) {
+  if (logsPaused) {
+    renderLogs(scrollToEnd);
+    return;
   }
+  const text = (await desktop.readLogs()) || "";
+  const changed = text !== logsRawText;
+  logsRawText = text;
+  if (changed || scrollToEnd) renderLogs(scrollToEnd);
+}
+
+function saveFilteredLogs() {
+  if (!logsFiltered.length) {
+    noticeGentle("No filtered log entries to save.");
+    return;
+  }
+  const url = URL.createObjectURL(
+    new Blob([formatLogEntries(logsFiltered)], { type: "text/plain" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "akho-logs-filtered.txt";
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 let planPanelState: PlanPanelState | undefined;
@@ -5429,10 +5621,38 @@ function wirePanel() {
     selectedProblemDetail = "";
     renderProblems();
   };
-  byId("logs-copy").onclick = () => void desktop.copyLogs();
-  byId("logs-save").onclick = () => void desktop.saveLogs();
+  byId<HTMLInputElement>("logs-search").oninput = () => renderLogs();
+  byId<HTMLSelectElement>("logs-severity").onchange = () => renderLogs();
+  byId<HTMLSelectElement>("logs-source").onchange = () => renderLogs();
+  byId<HTMLButtonElement>("logs-pause").onclick = (event) => {
+    logsPaused = !logsPaused;
+    const button = event.currentTarget as HTMLButtonElement;
+    button.textContent = logsPaused ? "Resume" : "Pause";
+    button.title = logsPaused ? "Resume log updates" : "Pause log updates";
+    button.setAttribute("aria-pressed", String(logsPaused));
+    if (logsPaused) renderLogs();
+    else void refreshLogs(true);
+  };
+  byId("logs-clear").onclick = () => {
+    logsClearedText = logsRawText;
+    byId<HTMLButtonElement>("logs-restore").hidden = false;
+    renderLogs();
+  };
+  byId("logs-restore").onclick = () => {
+    logsClearedText = null;
+    byId<HTMLButtonElement>("logs-restore").hidden = true;
+    renderLogs(true);
+  };
+  byId("logs-copy").onclick = () => {
+    if (!logsFiltered.length) {
+      noticeGentle("No filtered log entries to copy.");
+      return;
+    }
+    void navigator.clipboard?.writeText(formatLogEntries(logsFiltered));
+  };
+  byId("logs-save").onclick = saveFilteredLogs;
   setInterval(() => {
-    if (openPanel === "logs") void refreshLogs();
+    if (openPanel === "logs" && !logsPaused) void refreshLogs();
   }, 3000);
   const refreshToolStatus = async () => {
     try {
