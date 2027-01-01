@@ -127,9 +127,14 @@ export function renderPlanPreview(markdown: string): string {
   const percent = tasks.length
     ? Math.round((100 * completed) / tasks.length)
     : 0;
-  const objective = (sections.get("Objective") ?? []).filter(Boolean);
+  const objective = (sections.get("Objective") ?? []).filter(
+    (line) => line && !line.startsWith("Continue "),
+  );
   const sectionHtml = (name: string) => {
-    const body = sections.get(name)?.filter(Boolean) ?? [];
+    const body =
+      sections
+        .get(name)
+        ?.filter((line) => line && !line.startsWith("Continue ")) ?? [];
     if (!body.length) return "";
     const items = body
       .map((line) =>
@@ -153,18 +158,38 @@ export function renderPlanPreview(markdown: string): string {
     `<li class="plan-task is-${status}${extraClass}" data-status="${status}"><span class="plan-rail" aria-hidden="true"><span class="plan-dot"></span></span><div class="plan-task-body"><p class="plan-task-title">${inline(rowTitle)}</p>${detailsHtml}</div><span class="plan-status-text">${PLAN_STATUS_LABELS[status]}</span></li>`;
   const tasksHtml = tasks
     .map((task) => {
-      const details = task.details
-        .filter((line) => !line.startsWith("Continue files:"))
+      const description = task.details
+        .filter((line) => !line.startsWith("Continue "))
         .map((line) => `<p class="plan-task-detail">${inline(line)}</p>`)
+        .join("");
+      const acceptance = task.details
+        .filter((line) => line.startsWith("Continue acceptance:"))
+        .map((line) => line.replace("Continue acceptance:", "").trim())
+        .filter(Boolean)
+        .map((line) => `<li>${inline(line)}</li>`)
+        .join("");
+      const acceptanceHtml = acceptance
+        ? `<div class="plan-task-meta"><p class="plan-meta-label">Acceptance</p><ul>${acceptance}</ul></div>`
+        : "";
+      const result = task.details
+        .filter((line) => line.startsWith("Continue result:"))
+        .map((line) => line.replace("Continue result:", "").trim())
+        .filter(Boolean)
+        .map(
+          (line) =>
+            `<p class="plan-task-detail plan-result">${inline(`Result: ${line}`)}</p>`,
+        )
         .join("");
       const files = task.details
         .filter((line) => line.startsWith("Continue files:"))
+        .map((line) => line.replace("Continue files:", "").trim())
+        .filter(Boolean)
         .map(
           (line) =>
-            `<p class="plan-task-detail plan-files">${inline(line.replace("Continue files:", "Files:"))}</p>`,
+            `<p class="plan-task-detail plan-files">${inline(`Files: ${line}`)}</p>`,
         )
         .join("");
-      return rowHtml(task.title, task.status, details + files);
+      return rowHtml(task.title, task.status, description + acceptanceHtml + result + files);
     })
     .join("");
   // Validation is a final fresh session after the tasks. PLAN.md only

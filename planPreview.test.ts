@@ -18,6 +18,10 @@ Carefully.
 - [ ] Waiting <!-- continue-task: {"id":"1","status":"pending"} -->
   First detail.
   Continue files: a.ts
+  Continue acceptance: Evidence is cited
+  Continue result: Waiting for worker
+  Continue depends on: task-0
+  Continue check: npm test (expected exit code 0)
 - [ ] Running (in progress) <!-- continue-task: {"id":"2","status":"in_progress"} -->
 - [x] Done <!-- continue-task: {"id":"3","status":"completed"} -->
 - [ ] Broken <!-- continue-task: {"id":"4","status":"failed"} -->
@@ -39,6 +43,11 @@ test("managed path is scoped to Continue plans", () => {
 test("approved template: header, progress, plain rows, no metadata", () => {
   const html = renderPlanPreview(markdown);
   assert.doesNotMatch(html, /continue-plan|continue-task|&lt;!--/);
+  assert.doesNotMatch(html, /Continue (acceptance|result|depends|check|files):/);
+  assert.match(html, /Acceptance/);
+  assert.match(html, /Evidence is cited/);
+  assert.match(html, /Result: Waiting for worker/);
+  assert.doesNotMatch(html, /npm test|task-0/);
   assert.match(html, /Protected preview/);
   assert.match(html, /<h1>Ship it<\/h1>/);
   assert.match(html, /plan-objective">Do the thing\./);
@@ -99,4 +108,26 @@ test("live rerender changes status, side line class, and progress", () => {
   assert.match(before, /1 \/ 6 done/);
   assert.match(after, /2 \/ 6 done/);
   assert.match(after, /plan-task is-completed" data-status="completed"/);
+});
+
+test("empty internal meta and section internal lines stay hidden", () => {
+  const html = renderPlanPreview(`# Clean
+<!-- continue-plan: {"id":"p2","status":"draft"} -->
+## Objective
+Ship cleanly.
+Continue check: secret-command
+## Summary
+Continue depends on: task-9
+Visible summary.
+## Tasks
+- [ ] Only task <!-- continue-task: {"id":"1","status":"pending"} -->
+  Continue acceptance:
+  Continue result:
+  Continue files:
+  Continue check: secret-command
+`);
+  assert.doesNotMatch(html, /Continue|secret-command|task-9/);
+  assert.doesNotMatch(html, /Acceptance|Result:|Files:/);
+  assert.match(html, /Visible summary/);
+  assert.match(html, /Only task/);
 });

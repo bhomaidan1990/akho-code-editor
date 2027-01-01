@@ -12,3 +12,11 @@ test("single editor group fills the center instead of shrinking to content", () 
   assert.match(rule(".split-pane"), /width:\s*100%;/);
   assert.match(rule(".split-pane"), /height:\s*100%;/);
 });
+
+test("chat panel drag width persists and double click toggles full width", () => {
+  const split = readFileSync(new URL("./workspaceSplit.tsx", import.meta.url), "utf8");
+  assert.match(split, /akho-chat-width/);
+  assert.match(split, /addEventListener\("dblclick"/);
+  assert.match(split, /minSize=\{280\}/);
+  assert.match(split, /minSize=\{0\}/);
+});
