@@ -4,6 +4,17 @@ import {
   type OllamaParallelResult,
   type OllamaParallelSettings,
 } from "./ollamaParallelSettings.ts";
+import {
+  humanizeModelSlug,
+  isPlaceholderModelAlias,
+  modelDisplayName,
+  modelDisplayNames,
+  normalizeModelIdentity,
+  scrubPlaceholderAliases,
+  type ModelIdentity,
+} from "./modelLocation.ts";
+
+export type { ModelIdentity };
 
 export type { OllamaParallelResult, OllamaParallelSettings };
 
@@ -97,6 +108,8 @@ export interface SshHostInfo {
   source?: string;
   connected: boolean;
   models: string[];
+  displayName?: string;
+  modelInfo?: Record<string, ModelIdentity>;
   inferenceUrl?: string;
   ollamaUrl?: string;
   approvalUrl?: string;
@@ -187,6 +200,7 @@ export interface ProviderInfo {
   sshStatus?: SshStatus;
   origin?: "ssh";
   originName?: string;
+  modelInfo?: ModelIdentity;
 }
 
 export interface PlaintextSecretInfo {
@@ -206,6 +220,7 @@ export interface LocalInferenceInfo {
   secretName?: string;
   secretRef?: string;
   models?: string[];
+  modelInfo?: Record<string, ModelIdentity>;
 }
 
 export interface SettingsInfo {
@@ -223,6 +238,14 @@ export interface ChatModel {
   apiBase?: string;
   origin?: "ssh";
   originName?: string;
+  displayName?: string;
+  device?: string;
+  contextLength?: number;
+  slot?: string | number;
+  replica?: string | number;
+  parallel?: string | number;
+  accelerator?: string;
+  modelInfo?: ModelIdentity;
 }
 
 export interface ChatModels {
@@ -574,6 +597,46 @@ export function createHostApi(): HostApi {
     modelOverrides?: ProviderInfo["modelOverrides"];
     origin?: "ssh";
     originName?: string;
+    displayName?: string;
+    device?: string;
+    slot?: string | number;
+    modelInfo?: ModelIdentity;
+    metadata?: ModelIdentity;
+    liveMetadata?: ModelIdentity;
+  }
+
+  function endpointDevice(apiBase?: string, local = false): string {
+    if (local) return "This PC";
+    try {
+      const host = new URL(apiBase || "").hostname;
+      return !host || host === "localhost" || host.startsWith("127.")
+        ? "This PC"
+        : host;
+    } catch {
+      return "This PC";
+    }
+  }
+
+  function normalizeModels(raw: unknown, fallback: ModelIdentity = {}) {
+    const list = Array.isArray(raw) ? raw : [];
+    const identities = list
+      .map((entry) => normalizeModelIdentity(entry, fallback))
+      .filter((entry) => entry.id);
+    const detailed = identities.filter(
+      (entry) =>
+        entry.displayName ||
+        entry.contextLength ||
+        entry.slot !== undefined ||
+        entry.replica !== undefined ||
+        entry.title,
+    );
+    return {
+      models: identities.map((entry) => entry.id),
+      identities,
+      modelInfo: detailed.length
+        ? Object.fromEntries(identities.map((entry) => [entry.id, entry]))
+        : undefined,
+    };
   }
 
   function providerId(entry: CustomProviderModel): string {
@@ -836,7 +899,9 @@ export function createHostApi(): HostApi {
               .filter((entry: any) => entry.source === "saved")
               .map((entry: any) => ({
                 id: entry.host,
-                label: entry.host,
+                label:
+                  entry.displayName ??
+                  modelDisplayName({ id: entry.host, title: entry.host }),
                 detail: entry.connected
                   ? `Connected · ${entry.models.length} models`
                   : entry.error || "Disconnected · 0 models",
@@ -937,9 +1002,19 @@ export function createHostApi(): HostApi {
       hasKey: Boolean(raw.hasKey ?? raw.secretRef ?? raw.secretName),
       secretName: raw.secretName ? String(raw.secretName) : undefined,
       secretRef: raw.secretRef ? String(raw.secretRef) : undefined,
-      models: Array.isArray(raw.models)
-        ? raw.models.map((model: unknown) => String(model)).filter(Boolean)
-        : undefined,
+      ...(Array.isArray(raw.models)
+        ? (() => {
+            const normalized = normalizeModels(raw.models, {
+              device: "This PC",
+            });
+            return {
+              models: normalized.models,
+              ...(normalized.modelInfo
+                ? { modelInfo: normalized.modelInfo }
+                : {}),
+            };
+          })()
+        : {}),
     };
   }
 
@@ -1180,7 +1255,25 @@ export function createHostApi(): HostApi {
     openFolderPath: replaceFolder,
     async sshHosts() {
       const body = await api("/api/ssh/status");
-      return body.hosts ?? [];
+      return (body.hosts ?? []).map((entry: any) => {
+        const normalized = normalizeModels(entry.models, {
+          device: entry.displayName ?? entry.label ?? entry.host,
+        });
+        const displayName =
+          entry.displayName ??
+          entry.label ??
+          (isPlaceholderModelAlias(entry.host)
+            ? modelDisplayName({ id: entry.host, title: entry.host })
+            : undefined);
+        return {
+          ...entry,
+          models: normalized.models,
+          ...(displayName ? { displayName } : {}),
+          ...(normalized.modelInfo
+            ? { modelInfo: normalized.modelInfo }
+            : {}),
+        };
+      });
     },
     async connectSsh(host, disconnect = false, machine) {
       const response = await fetch(`${backendUrl}/api/ssh/connect`, {
@@ -1232,7 +1325,9 @@ export function createHostApi(): HostApi {
         });
         return {
           url: target,
-          models: result?.ok ? (result.models ?? []) : null,
+          models: result?.ok
+            ? normalizeModels(result.models ?? []).models
+            : null,
         };
       } catch {
         return { url: target, models: null };
@@ -1273,10 +1368,38 @@ export function createHostApi(): HostApi {
           const isLocal = Boolean(
             local && entry.apiBase && v1Base(entry.apiBase) === local.apiBase,
           );
+          const identity = normalizeModelIdentity(entry, {
+            id: entry.model,
+            device:
+              entry.originName ?? endpointDevice(entry.apiBase, isLocal),
+            apiBase: entry.apiBase,
+          });
+          if (!identity.contextLength)
+            identity.contextLength =
+              entry.modelOverrides?.[entry.model]?.contextLength;
+          if (!identity.contextLength) delete identity.contextLength;
+          const legacyLabel =
+            isPlaceholderModelAlias(entry.name) ||
+            /\bfleet[-_ ]?[a-z0-9]+\b/i.test(entry.name) ||
+            isPlaceholderModelAlias(entry.model) ||
+            Boolean(humanizeModelSlug(entry.name)) ||
+            Boolean(humanizeModelSlug(entry.model));
+          const detailed =
+            identity.displayName ||
+            identity.contextLength ||
+            identity.slot !== undefined ||
+            identity.replica !== undefined ||
+            legacyLabel;
           return {
             id: providerId(entry),
             provider: entry.provider ?? "openai",
-            title: entry.name,
+            title: legacyLabel
+              ? modelDisplayName({
+                  ...identity,
+                  apiBase:
+                    entry.origin === "ssh" ? undefined : identity.apiBase,
+                })
+              : entry.name,
             models: entry.model === "AUTODETECT" ? [] : [entry.model],
             modelOverrides: entry.modelOverrides,
             apiBase: entry.apiBase,
@@ -1285,6 +1408,7 @@ export function createHostApi(): HostApi {
             local: isLocal,
             origin: entry.origin,
             originName: entry.originName,
+            ...(detailed ? { modelInfo: identity } : {}),
           };
         }),
       };
@@ -1322,11 +1446,16 @@ export function createHostApi(): HostApi {
                 : 8888,
           save: true,
         });
+        const deviceLabel = modelDisplayName({
+          id: hostName,
+          title: String(input.title ?? hostName).trim() || hostName,
+          device: hostName,
+        });
         if (result.approvalUrl) {
           return {
             hasKey: false,
             persisted: true,
-            warning: `Tailscale check approval needed: ${result.approvalUrl} Approve it, then click Connect for ${hostName}.`,
+            warning: `Tailscale check approval needed: ${result.approvalUrl} Approve it, then click Connect for ${deviceLabel}.`,
           };
         }
         if (!result.connected || !(result.inferenceUrl || result.ollamaUrl)) {
@@ -1334,12 +1463,13 @@ export function createHostApi(): HostApi {
             hasKey: false,
             persisted: true,
             warning:
-              result.error ??
-              result.message ??
-              `SSH connect to ${hostName} failed`,
+              scrubPlaceholderAliases(
+                result.error ??
+                  result.message ??
+                  `SSH connect to ${deviceLabel} failed`,
+              ),
           };
         }
-        const title = String(input.title ?? hostName).trim() || hostName;
         const resultProvider = String(result.provider ?? provider);
         const apiBase =
           resultProvider === "ollama"
@@ -1353,41 +1483,81 @@ export function createHostApi(): HostApi {
             "config/listCustomProviderModels",
             undefined,
           ).catch(() => [])) ?? [];
-        for (const model of result.models) {
-          if (
-            existing.some(
+        const discovered = normalizeModels(result.models, {
+          device: deviceLabel,
+        });
+        const names = modelDisplayNames(discovered.identities);
+        const claimed = new Set<CustomProviderModel>();
+        for (const [index, identity] of discovered.identities.entries()) {
+          const model = identity.id;
+          const name = names[index];
+          const sameEndpoint = (entry: CustomProviderModel) =>
+            entry.apiBase.replace(/\/?$/, "/") ===
+            apiBase.replace(/\/?$/, "/");
+          const prior =
+            existing.find(
               (entry) =>
-                entry.model === model &&
-                entry.apiBase.replace(/\/?$/, "/") ===
-                  apiBase.replace(/\/?$/, "/"),
-            )
-          ) {
-            continue;
-          }
-          const added = await requestEnvelope("config/addCustomProviderModel", {
-            name: `${model} (${hostName})`,
+                !claimed.has(entry) && entry.model === model && sameEndpoint(entry),
+            ) ??
+            existing.find(
+              (entry) =>
+                !claimed.has(entry) &&
+                sameEndpoint(entry) &&
+                (entry.originName === hostName || entry.origin === "ssh") &&
+                (isPlaceholderModelAlias(entry.model) ||
+                  isPlaceholderModelAlias(entry.name) ||
+                  /\bfleet[-_ ]?[a-z0-9]+\b/i.test(entry.name)),
+            );
+          if (prior) claimed.add(prior);
+          const legacyPrior =
+            prior &&
+            (prior.model !== model ||
+              isPlaceholderModelAlias(prior.name) ||
+              /\bfleet[-_ ]?[a-z0-9]+\b/i.test(prior.name) ||
+              Boolean(humanizeModelSlug(prior.name)));
+          if (prior && !legacyPrior) continue;
+          const payload = {
+            name,
             apiBase,
             model,
             provider: resultProvider,
             origin: "ssh",
             originName: hostName,
-          });
-          if (added?.error || added?.added === false) {
+            ...(identity.displayName ||
+            identity.contextLength ||
+            identity.slot !== undefined ||
+            identity.replica !== undefined
+              ? { modelInfo: identity }
+              : {}),
+          };
+          const added = legacyPrior
+            ? await requestEnvelope("config/updateCustomProviderModel", {
+                original: {
+                  name: prior.name,
+                  model: prior.model,
+                  apiBase: prior.apiBase,
+                },
+                ...payload,
+              })
+            : await requestEnvelope("config/addCustomProviderModel", payload);
+          if (
+            added?.error ||
+            added?.added === false ||
+            added?.updated === false
+          ) {
             throw new Error(
-              added.error ?? `backend refused SSH model ${model}`,
+              added.error ?? `backend refused SSH model ${name}`,
             );
           }
         }
         return {
           hasKey: false,
           persisted: true,
-          warning: `SSH tunnel connected, ${result.models.length} models discovered live from ${hostName}.`,
+          warning: `SSH tunnel connected, ${discovered.models.length} models discovered live from ${deviceLabel}.`,
         };
       }
       const provider = String(input?.provider ?? "openai").toLowerCase();
-      let models = (input?.models ?? [])
-        .map((m: string) => String(m).trim())
-        .filter(Boolean);
+      let models = normalizeModels(input?.models ?? []).models;
       const discover =
         !models.length && (provider === "llamarack" || provider === "ollama");
       if (discover) models = ["AUTODETECT"];
@@ -1430,7 +1600,21 @@ export function createHostApi(): HostApi {
       }
       const effectiveLocal =
         local && apiBase === local.apiBase ? local : undefined;
-      const name = String(input?.title ?? "Custom provider").trim();
+      const rawName = String(input?.title ?? "Custom provider").trim();
+      const name =
+        isPlaceholderModelAlias(rawName) ||
+        /\bfleet[-_ ]?[a-z0-9]+\b/i.test(rawName) ||
+        models.some(isPlaceholderModelAlias)
+          ? modelDisplayName({
+              ...(input?.modelInfo ?? {}),
+              id: models[0],
+              title: rawName,
+              device:
+                input?.modelInfo?.device ??
+                endpointDevice(apiBase, Boolean(effectiveLocal)),
+              apiBase,
+            })
+          : rawName;
       let original = input?.id ? parseProviderId(input.id) : undefined;
       if (!original && provider === "llamarack" && effectiveLocal) {
         const existing: CustomProviderModel[] =
@@ -1505,6 +1689,7 @@ export function createHostApi(): HostApi {
                 apiBase,
                 model,
                 ...(modelOverrides ? { modelOverrides } : {}),
+                ...(input?.modelInfo ? { modelInfo: input.modelInfo } : {}),
                 ...(secretName ? { secretName, secretRef } : {}),
                 clearKey: Boolean(input?.clearKey) || undefined,
               })
@@ -1514,6 +1699,7 @@ export function createHostApi(): HostApi {
                 apiBase,
                 model,
                 ...(modelOverrides ? { modelOverrides } : {}),
+                ...(input?.modelInfo ? { modelInfo: input.modelInfo } : {}),
                 ...(secretName ? { secretName, secretRef } : {}),
               });
         if (

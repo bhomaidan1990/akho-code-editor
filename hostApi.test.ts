@@ -16,6 +16,8 @@ let localInference: any = {
 };
 let currentWorkspace: any = { id: "ws1", path: "/workspace", name: "workspace" };
 let responder: (msg: any) => unknown = () => undefined;
+let sshConnectModels: any = ["remote-model"];
+let sshStatusHosts: any = [{ host: "gpu-box", connected: false, models: [] }];
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -153,7 +155,7 @@ Object.assign(globalThis, {
     if (path.endsWith("/api/ssh/status")) {
       return reply(200, {
         capability: true,
-        hosts: [{ host: "gpu-box", connected: false, models: [] }],
+        hosts: sshStatusHosts,
       });
     }
     if (path.endsWith("/api/ssh/connect")) {
@@ -163,7 +165,7 @@ Object.assign(globalThis, {
         provider: "llamarack",
         remotePort: 8888,
         connected: true,
-        models: ["remote-model"],
+        models: sshConnectModels,
         inferenceUrl: "http://127.0.0.1:18250/v1/",
       });
     }
@@ -705,4 +707,251 @@ test("opening a folder replaces the single open folder and keeps recent history"
   );
   local.setItem("akho.activeWorkspace", "ws1");
   local.removeItem("akho.noActiveWorkspace");
+});
+
+test("settings migrates legacy fleet labels from live metadata, stable id hidden in provider id", async () => {
+  currentWorkspace = { id: "ws1", path: "/workspace", name: "workspace" };
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "fleet-a (gpu-box)",
+            model: "fleet-a",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:18250/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+            displayName: "Coder 30B",
+            contextLength: 32768,
+            slot: 1,
+          },
+          {
+            name: "fleet-b",
+            model: "fleet-b",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:18250/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+            contextLength: 65536,
+            slot: 2,
+          },
+        ]
+      : undefined;
+  const host = createHostApi();
+  const info = await host.settings();
+  assert.equal(info.providers[0].title, "Coder 30B");
+  assert.equal(info.providers[1].title, "gpu-box · 64K ctx · slot 2");
+  assert.deepEqual(info.providers[0].models, ["fleet-a"]);
+  assert.equal(JSON.parse(info.providers[0].id).name, "fleet-a (gpu-box)");
+  assert.deepEqual((info.providers[0] as any).modelInfo, {
+    id: "fleet-a",
+    displayName: "Coder 30B",
+    device: "gpu-box",
+    contextLength: 32768,
+    slot: 1,
+    apiBase: "http://127.0.0.1:18250/v1/",
+  });
+});
+
+test("saveProvider SSH persists meaningful names for placeholder model ids", async () => {
+  currentWorkspace = { id: "ws1", path: "/workspace", name: "workspace" };
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? []
+      : msg.messageType === "config/addCustomProviderModel"
+        ? { added: true, name: msg.data.name, hasKey: false }
+        : undefined;
+  sshConnectModels = [
+    { id: "fleet-a", displayName: "Coder", contextLength: 32768, slot: 1 },
+    { id: "fleet-b", displayName: "Coder", contextLength: 65536, slot: 2 },
+  ];
+  const host = createHostApi();
+  await host.saveProvider({
+    title: "gpu-box",
+    ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
+  });
+  let adds = sent.filter(
+    (m) => m.messageType === "config/addCustomProviderModel",
+  );
+  assert.deepEqual(
+    adds.map((m) => [m.data.model, m.data.name, m.data.originName]),
+    [
+      ["fleet-a", "Coder · gpu-box · 32K ctx", "gpu-box"],
+      ["fleet-b", "Coder · gpu-box · 64K ctx", "gpu-box"],
+    ],
+  );
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "fleet-a (gpu-box)",
+            model: "fleet-a",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:18250/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+          },
+        ]
+      : msg.messageType === "config/addCustomProviderModel" ||
+          msg.messageType === "config/updateCustomProviderModel"
+        ? { added: true, updated: true, name: msg.data.name, hasKey: false }
+        : undefined;
+  sshConnectModels = ["fleet-a", "fleet-b"];
+  await host.saveProvider({
+    title: "gpu-box",
+    ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
+  });
+  adds = sent.filter(
+    (m) =>
+      m.messageType === "config/addCustomProviderModel" ||
+      m.messageType === "config/updateCustomProviderModel",
+  );
+  assert.deepEqual(
+    adds.map((m) => [m.messageType, m.data.name, m.data.original?.name]),
+    [
+      [
+        "config/updateCustomProviderModel",
+        "gpu-box · instance 1",
+        "fleet-a (gpu-box)",
+      ],
+      ["config/addCustomProviderModel", "gpu-box · instance 2", undefined],
+    ],
+  );
+  sshConnectModels = ["remote-model"];
+});
+
+test("sshHosts normalizes live model metadata, models stay stable ids", async () => {
+  sshStatusHosts = [
+    {
+      host: "gpu-box",
+      connected: true,
+      provider: "llamarack",
+      models: [
+        { id: "fleet-a", displayName: "Coder", contextLength: 32768, slot: 1 },
+      ],
+    },
+  ];
+  const host = createHostApi();
+  const hosts = await host.sshHosts();
+  assert.deepEqual(hosts[0].models, ["fleet-a"]);
+  assert.deepEqual((hosts[0] as any).modelInfo, {
+    "fleet-a": {
+      id: "fleet-a",
+      displayName: "Coder",
+      device: "gpu-box",
+      contextLength: 32768,
+      slot: 1,
+    },
+  });
+  sshStatusHosts = [{ host: "gpu-box", connected: false, models: [] }];
+});
+
+test("saveProvider migrates a legacy fleet title on next save", async () => {
+  currentWorkspace = { id: "ws1", path: "/workspace", name: "workspace" };
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/addCustomProviderModel"
+      ? { added: true, name: msg.data.name, hasKey: false }
+      : undefined;
+  const host = createHostApi();
+  await host.saveProvider({
+    provider: "llamarack",
+    title: "fleet-a",
+    models: ["fleet-a"],
+    apiBase: "http://127.0.0.1:8888/v1",
+  });
+  const add = sent.find(
+    (m) => m.messageType === "config/addCustomProviderModel",
+  );
+  assert.equal(add.data.model, "fleet-a");
+  assert.equal(add.data.name, "This PC · port 8888");
+});
+
+test("settings and SSH save migrate old fleet labels to encoded live slug identity", async () => {
+  currentWorkspace = { id: "ws1", path: "/workspace", name: "workspace" };
+  local.setItem("akho.activeWorkspace", "ws1");
+  local.removeItem("akho.noActiveWorkspace");
+  const slug1 = "lfm2-5-1-2b-instruct-q4-k-m-ctx32768-p1-cuda0-r1";
+  const slug2 = "lfm2-5-1-2b-instruct-q4-k-m-ctx32768-p1-cuda0-r2";
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: slug1,
+            model: slug1,
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:18250/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+          },
+        ]
+      : undefined;
+  const host = createHostApi();
+  const info = await host.settings();
+  assert.equal(
+    info.providers[0].title,
+    "LFM2.5 1.2B Instruct Q4_K_M · 32K ctx · replica 1",
+  );
+  assert.deepEqual(info.providers[0].models, [slug1]);
+  assert.equal((info.providers[0] as any).modelInfo.replica, 1);
+  assert.equal((info.providers[0] as any).modelInfo.accelerator, "CUDA 0");
+
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "fleet-a (gpu-box)",
+            model: "fleet-a",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:18250/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+          },
+        ]
+      : msg.messageType === "config/addCustomProviderModel" ||
+          msg.messageType === "config/updateCustomProviderModel"
+        ? { added: true, updated: true, name: msg.data.name, hasKey: false }
+        : undefined;
+  sshConnectModels = [slug1, slug2];
+  await host.saveProvider({
+    title: "gpu-box",
+    ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
+  });
+  const writes = sent.filter(
+    (m) =>
+      m.messageType === "config/addCustomProviderModel" ||
+      m.messageType === "config/updateCustomProviderModel",
+  );
+  assert.deepEqual(
+    writes.map((m) => [m.messageType, m.data.model, m.data.name, m.data.original?.model]),
+    [
+      [
+        "config/updateCustomProviderModel",
+        slug1,
+        "LFM2.5 1.2B Instruct Q4_K_M · 32K ctx · replica 1",
+        "fleet-a",
+      ],
+      [
+        "config/addCustomProviderModel",
+        slug2,
+        "LFM2.5 1.2B Instruct Q4_K_M · 32K ctx · replica 2",
+        undefined,
+      ],
+    ],
+  );
+  sshConnectModels = ["remote-model"];
 });

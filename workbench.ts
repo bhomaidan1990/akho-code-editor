@@ -66,7 +66,12 @@ import { fileIcon, folderIcon } from "./icons";
 import {
   dedupeLocalTitle,
   formatEndpointDisplay,
+  isPlaceholderModelAlias,
+  modelDisplayName,
+  modelDisplayNames,
+  scrubPlaceholderAliases,
   sidebarModelLocation,
+  type ModelIdentity,
 } from "./modelLocation";
 import {
   sshApprovalNotice,
@@ -2386,6 +2391,72 @@ const providerLabels: Record<string, string> = {
   llamarack: "LlamaRack / llama.cpp",
 };
 
+function cleanEntryTitle(title: string, device?: string): string {
+  let clean = title.replace(/ \(SSH: .+\)$/, "");
+  if (device && clean.endsWith(` (${device})`))
+    clean = clean.slice(0, -device.length - 3);
+  return clean.trim();
+}
+function deviceDisplayName(value?: string, fallback = "SSH"): string {
+  return value
+    ? modelDisplayName({ id: value, title: value, device: value })
+    : fallback;
+}
+function providerModelIdentity(
+  provider: ProviderInfo,
+  model: string,
+  deviceOverride?: string,
+): ModelIdentity {
+  const info = provider.modelInfo;
+  const title = cleanEntryTitle(provider.title, provider.originName);
+  const generic = [
+    "Local",
+    "Custom provider",
+    "OpenAI",
+    providerLabels[provider.provider],
+  ].includes(title);
+  return {
+    ...info,
+    id: model,
+    title: generic || title === model ? info?.title : title,
+    device:
+      deviceOverride ??
+      info?.device ??
+      provider.originName ??
+      (provider.local ? "This PC" : undefined),
+    providerLabel: providerLabels[provider.provider] ?? provider.provider,
+    contextLength:
+      info?.contextLength ?? provider.modelOverrides?.[model]?.contextLength,
+    apiBase: provider.origin === "ssh" ? undefined : provider.apiBase,
+  };
+}
+function providerModelNames(
+  provider: ProviderInfo,
+  deviceOverride?: string,
+): string[] {
+  return modelDisplayNames(
+    provider.models.map((model) =>
+      providerModelIdentity(provider, model, deviceOverride),
+    ),
+  );
+}
+function chatModelIdentity(model: ChatModel): ModelIdentity {
+  const device = model.device ?? model.modelInfo?.device ?? model.originName;
+  return {
+    ...model.modelInfo,
+    id: model.modelInfo?.id ?? model.key ?? model.title,
+    displayName: model.displayName ?? model.modelInfo?.displayName,
+    title: cleanEntryTitle(model.title, device).replace(/ \([^)]*\)$/, ""),
+    device,
+    providerLabel: providerLabels[model.provider] ?? model.provider,
+    contextLength: model.contextLength ?? model.modelInfo?.contextLength,
+    slot: model.slot ?? model.modelInfo?.slot,
+    replica: model.replica ?? model.modelInfo?.replica,
+    parallel: model.parallel ?? model.modelInfo?.parallel,
+    accelerator: model.accelerator ?? model.modelInfo?.accelerator,
+    apiBase: model.origin === "ssh" ? undefined : model.apiBase,
+  };
+}
 // Marked examples only: placeholder text, never defaults or logic.
 const modelPlaceholders: Record<string, string> = {
   openai: "Example: model-id-from-provider-docs",
@@ -2459,10 +2530,17 @@ function renderSettingsState() {
     const canOff = ["autocomplete", "embed", "imageDescription"].includes(
       select.dataset.role!,
     );
-    const qualify = (m: ChatModel) => {
-      // SSH models: clean name only, yellow grouping/icon elsewhere.
-      if (m.origin === "ssh")
-        return `${m.title.replace(/ \(SSH: .+\)$/, "")} · ${m.originName ?? "SSH"}`;
+    const displayNames = modelDisplayNames(
+      (role?.models ?? []).map(chatModelIdentity),
+    );
+    const qualify = (m: ChatModel, index: number) => {
+      const clean = displayNames[index];
+      if (m.origin === "ssh") {
+        const device = deviceDisplayName(
+          m.device ?? m.modelInfo?.device ?? m.originName,
+        );
+        return clean.includes(device) ? clean : `${clean} · ${device}`;
+      }
       const { kind } = modelLocation(
         m.provider,
         m.apiBase,
@@ -2479,8 +2557,9 @@ function renderSettingsState() {
             : kind === "local"
               ? "local"
               : (providerLabels[m.provider] ?? m.provider).toLowerCase();
-      const clean = m.title.replace(/ \([^)]*\)$/, "");
-      return where ? `${clean} · ${where}` : clean;
+      return where && !clean.toLowerCase().includes(where)
+        ? `${clean} · ${where}`
+        : clean;
     };
     setSelectOptions(select, [
       ...(canOff || (!role?.selected && role?.models.length)
@@ -2496,8 +2575,8 @@ function renderSettingsState() {
           ]
         : []),
       ...(role?.models.length
-        ? role.models.map((m) =>
-            Object.assign(element("option", "", qualify(m)), {
+        ? role.models.map((m, index) =>
+            Object.assign(element("option", "", qualify(m, index)), {
               value:
                 select.dataset.role === "imageDescription"
                   ? m.title
@@ -2754,7 +2833,7 @@ async function syncSshApprovalNotices() {
     if (!provider.ssh) continue;
     const notice = sshApprovalNotice(
       provider.id,
-      provider.title,
+      scrubPlaceholderAliases(provider.title),
       provider.sshStatus,
     );
     if (notice) mcpNoticeStore.upsert(notice);
@@ -3256,12 +3335,34 @@ async function openFolderEntry(path: string) {
 async function refreshWelcomeModels() {
   const box = byId("welcome-models");
   const info = await desktop.settings().catch(() => null);
-  const models = [
-    ...new Set([
-      ...(info?.providers ?? []).flatMap((provider) => provider.models),
-      ...(info?.localInference?.models ?? []),
-    ]),
-  ];
+  const identities: ModelIdentity[] = [];
+  const seen = new Set<string>();
+  for (const provider of info?.providers ?? []) {
+    for (const model of provider.models) {
+      const identity = providerModelIdentity(provider, model);
+      const key = identity.id + "|" + (identity.device ?? "");
+      if (!seen.has(key)) {
+        seen.add(key);
+        identities.push(identity);
+      }
+    }
+  }
+  for (const model of info?.localInference?.models ?? []) {
+    const identity: ModelIdentity = {
+      ...info?.localInference?.modelInfo?.[model],
+      id: model,
+      device: "This PC",
+      providerLabel:
+        providerLabels[info?.localInference?.provider ?? ""] ??
+        info?.localInference?.provider,
+    };
+    const key = identity.id + "|" + identity.device;
+    if (!seen.has(key)) {
+      seen.add(key);
+      identities.push(identity);
+    }
+  }
+  const models = modelDisplayNames(identities);
   if (!models.length) {
     box.replaceChildren(
       element(
@@ -3539,6 +3640,7 @@ async function switchProject(state: ProjectState) {
 // The form is write-only for keys: blank keeps, a value rotates,
 // "Remove stored key" deletes. UI payloads carry hasKey only.
 let editingProvider: ProviderInfo | null = null;
+let editingModelIds = new Map<string, string>();
 
 // Per-model context/output override rows, one per listed model.
 // Blank means engine defaults. Values round-trip through
@@ -3558,7 +3660,8 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
   const listed = byId<HTMLInputElement>("provider-models")
     .value.split(",")
     .map((m) => m.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((m) => editingModelIds.get(m) ?? m);
   if (overrides) {
     // Editing a provider: its stored limits are the whole state.
     preservedOverrideRows = {};
@@ -3582,7 +3685,10 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
     preservedOverrideRows,
   );
   container.replaceChildren(
-    ...models.map((model) => {
+    ...models.map((model, index) => {
+      const display =
+        [...editingModelIds.entries()].find(([, id]) => id === model)?.[0] ??
+        scrubPlaceholderAliases(model);
       const row = element("div", "provider-model-override");
       row.dataset.overrideModel = model;
       const label = element(
@@ -3590,10 +3696,10 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
         "muted",
         model === "AUTODETECT"
           ? "Discovered models (AUTODETECT) limits (optional)"
-          : `${model} limits (optional)`,
+          : `${display} limits (optional)`,
       );
       const context = document.createElement("input");
-      context.id = `provider-model-context-${model.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      context.id = `provider-model-context-${index}`;
       context.name = context.id;
       context.autocomplete = "off";
       context.type = "number";
@@ -3602,9 +3708,9 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
       context.placeholder = "Context, e.g. 131072";
       context.dataset.overrideContext = "";
       context.value = values[model].contextLength;
-      context.setAttribute("aria-label", `${model} context length`);
+      context.setAttribute("aria-label", `${display} context length`);
       const max = document.createElement("input");
-      max.id = `provider-model-max-${model.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      max.id = `provider-model-max-${index}`;
       max.name = max.id;
       max.autocomplete = "off";
       max.type = "number";
@@ -3613,7 +3719,7 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
       max.placeholder = "Max output, e.g. 32768";
       max.dataset.overrideMax = "";
       max.value = values[model].maxTokens;
-      max.setAttribute("aria-label", `${model} max output tokens`);
+      max.setAttribute("aria-label", `${display} max output tokens`);
       row.append(label, context, max);
       return row;
     }),
@@ -3638,6 +3744,7 @@ function readModelOverrides() {
 
 function resetProviderForm() {
   editingProvider = null;
+  editingModelIds = new Map();
   byId<HTMLFormElement>("provider-form").reset();
   clearModelOverrideRows();
   renderModelOverrideRows();
@@ -3658,7 +3765,7 @@ function startEditProvider(provider: ProviderInfo) {
   const kind = byId<HTMLSelectElement>("provider-kind");
   const ssh = provider.ssh;
   if (ssh) {
-    byId<HTMLInputElement>("ssh-name").value = provider.title;
+    byId<HTMLInputElement>("ssh-name").value = scrubPlaceholderAliases(provider.title);
     byId<HTMLSelectElement>("ssh-mode").value =
       ssh.mode === "managed" && ssh.startOllama ? "start" : ssh.mode;
     byId<HTMLInputElement>("ssh-local").value = String(ssh.localPort ?? "");
@@ -3679,9 +3786,15 @@ function startEditProvider(provider: ProviderInfo) {
       ? "openai-compatible"
       : provider.provider;
   kind.dispatchEvent(new Event("change"));
+  const displayModels = providerModelNames(provider).map((name) =>
+    name.replace(/,/g, " "),
+  );
+  editingModelIds = new Map(
+    displayModels.map((name, index) => [name, provider.models[index]]),
+  );
   byId<HTMLInputElement>("provider-models").value = ssh
     ? ""
-    : provider.models.join(", ");
+    : displayModels.join(", ");
   renderModelOverrideRows(provider.modelOverrides);
   byId<HTMLInputElement>("provider-base").value = provider.apiBase ?? "";
   const key = byId<HTMLInputElement>("provider-key");
@@ -3691,7 +3804,7 @@ function startEditProvider(provider: ProviderInfo) {
     : "sk-...";
   byId<HTMLInputElement>("provider-clear-key").checked = false;
   byId("provider-clear-key-label").hidden = !provider.hasKey;
-  byId("provider-add-summary").textContent = `Edit ${provider.title}`;
+  byId("provider-add-summary").textContent = `Edit ${scrubPlaceholderAliases(provider.title)}`;
   byId<HTMLDetailsElement>("provider-add").open = true;
   byId("provider-add").scrollIntoView({ block: "nearest" });
 }
@@ -3700,16 +3813,32 @@ async function renderProviders() {
   const info = await desktop.settings();
   const sshHosts = await desktop.sshHosts().catch(() => null);
   if (sshHosts) {
-    const stale = info.providers.filter(
-      (provider) =>
-        provider.origin === "ssh" &&
-        !sshHosts.some(
-          (host) =>
-            host.connected &&
-            (host.host === provider.originName ||
-              host.ollamaUrl === provider.apiBase?.replace(/\/v1$/, "")),
-        ),
-    );
+    const stale = info.providers.filter((provider) => {
+      const legacy =
+        provider.models.some(isPlaceholderModelAlias) ||
+        /\bfleet[-_ ]?[a-z0-9]+\b/i.test(provider.title);
+      const replaced =
+        legacy &&
+        info.providers.some(
+          (other) =>
+            other !== provider &&
+            other.origin === provider.origin &&
+            other.originName === provider.originName &&
+            other.apiBase === provider.apiBase &&
+            other.models.length &&
+            !other.models.some(isPlaceholderModelAlias),
+        );
+      return (
+        replaced ||
+        (provider.origin === "ssh" &&
+          !sshHosts.some(
+            (host) =>
+              host.connected &&
+              (host.host === provider.originName ||
+                host.ollamaUrl === provider.apiBase?.replace(/\/v1$/, "")),
+          ))
+      );
+    });
     if (stale.length) {
       for (const provider of stale) await desktop.removeProvider(provider.id);
       return renderProviders();
@@ -3728,14 +3857,15 @@ async function renderProviders() {
         host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
     );
     const connected = Boolean(machine?.connected);
+    const deviceLabel = machine?.displayName ?? deviceDisplayName(device);
     const row = element("div", `provider ssh-server pc-row ${connected ? "connected" : "disconnected"}`);
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", `PC ${device}, SSH ${connected ? "connected" : "disconnected, no models"}`);
+    row.setAttribute("aria-label", `PC ${deviceLabel}, SSH ${connected ? "connected" : "disconnected, no models"}`);
     row.title = row.getAttribute("aria-label") ?? "";
     row.dataset.deviceTone = connected ? "connected" : "disconnected";
     const text = element("div", "provider-text");
     text.append(
-      element("span", "provider-name", device),
+      element("span", "provider-name", deviceLabel),
       element(
         "span",
         "muted server-subline",
@@ -3770,10 +3900,11 @@ async function renderProviders() {
           if (!connected && !result.connected) {
             const subline = text.querySelector(".server-subline");
             if (subline) {
-              subline.textContent =
+              subline.textContent = scrubPlaceholderAliases(
                 result.error ??
-                result.message ??
-                `${machine.host} did not connect.`;
+                  result.message ??
+                  `${deviceLabel} did not connect.`,
+              );
             }
             toggle.disabled = false;
             toggle.textContent = connected ? "Disconnect" : "Connect";
@@ -3784,7 +3915,7 @@ async function renderProviders() {
           }
           if (result.connected) {
             await desktop.saveProvider({
-              title: device,
+              title: deviceLabel,
               ssh: {
                 mode: "managed",
                 host: machine.host,
@@ -3800,8 +3931,8 @@ async function renderProviders() {
       } catch (error) {
         const subline = text.querySelector(".server-subline");
         if (subline) {
-          subline.textContent = String(
-            (error as Error)?.message ?? error,
+          subline.textContent = scrubPlaceholderAliases(
+            String((error as Error)?.message ?? error),
           );
         }
         toggle.disabled = false;
@@ -3815,13 +3946,19 @@ async function renderProviders() {
       for (const model of models) await desktop.removeProvider(model.id);
       await renderProviders();
     };
-    toggle.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${device}`);
+    toggle.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${deviceLabel}`);
     toggle.title = toggle.getAttribute("aria-label") ?? "";
     row.append(pcIcon(), text, status, toggle, remove);
     return [
       row,
       ...(connected
-        ? models.flatMap((m) => m.models.map((name) => modelRowEl(name, device)))
+        ? modelDisplayNames(
+            models.flatMap((provider) =>
+              provider.models.map((model) =>
+                providerModelIdentity(provider, model, deviceLabel),
+              ),
+            ),
+          ).map((name) => modelRowEl(name, deviceLabel))
         : []),
     ];
   }).flat();
@@ -3833,6 +3970,7 @@ async function renderProviders() {
       .filter((provider) => provider.origin !== "ssh")
       .flatMap((provider) => {
         const { ssh, sshStatus } = provider;
+        const displayModels = providerModelNames(provider);
         const row = element("div", ssh ? "provider ssh-server" : "provider");
         const text = element("div", "provider-text");
         text.append(
@@ -3851,7 +3989,7 @@ async function renderProviders() {
               providerLabels[provider.provider] ?? provider.provider,
             ),
           ),
-          element("span", "muted", provider.models.join(", ")),
+          element("span", "muted", displayModels.join(", ")),
         );
         const key = element("span", "", "");
         const edit = element("button", "button secondary small", "Edit");
@@ -3882,8 +4020,8 @@ async function renderProviders() {
           Boolean(provider.local && info.localInference?.hasKey);
         subline.textContent =
           provider.provider === "ollama" || provider.provider === "llamarack"
-            ? `${formatEndpointDisplay(provider.apiBase) || host} · ${provider.models.join(", ") || "autodetect models"}`
-            : `${host} · ${provider.models.join(", ")} · ${
+            ? `${formatEndpointDisplay(provider.apiBase) || host} · ${displayModels.join(", ") || "autodetect models"}`
+            : `${host} · ${displayModels.join(", ")} · ${
                 provider.hasKey
                   ? info.canStoreKeys
                     ? "key in system keychain"
@@ -3909,10 +4047,10 @@ async function renderProviders() {
             dot.style.background = result.ok
               ? "var(--success)"
               : "var(--error)";
-            key.textContent = result.detail;
+            key.textContent = scrubPlaceholderAliases(result.detail);
           } catch (error) {
             dot.style.background = "var(--error)";
-            key.textContent = String(error);
+            key.textContent = scrubPlaceholderAliases(String(error));
           } finally {
             test.disabled = false;
           }
@@ -3932,7 +4070,7 @@ async function renderProviders() {
           subline.textContent =
             ssh.mode === "existing"
               ? `Existing tunnel · 127.0.0.1:${port}`
-              : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${ssh.host}:${ssh.remotePort}`;
+              : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${deviceDisplayName(ssh.host)}:${ssh.remotePort}`;
           key.textContent = sshStatusDetail(sshStatus);
           status.setAttribute("role", "status");
           dot.style.background =
@@ -3962,13 +4100,13 @@ async function renderProviders() {
               dot.style.background = result.ok
                 ? "var(--success)"
                 : "var(--error)";
-              key.textContent = result.detail;
+              key.textContent = scrubPlaceholderAliases(result.detail);
             })
             .catch((error) => {
               status.classList.add("off");
               dot.style.background = "var(--error)";
-              key.textContent = String(
-                (error as Error)?.message ?? error,
+              key.textContent = scrubPlaceholderAliases(
+                String((error as Error)?.message ?? error),
               );
             });
         }
@@ -3977,12 +4115,12 @@ async function renderProviders() {
         if (isPc) {
           row.className = `provider ssh-server pc-row ${sshStatus?.state === "connected" ? "connected" : sshStatus?.state === "offline" || sshStatus?.state === "failed" ? "offline" : "disconnected"}`;
           row.setAttribute("role", "group");
-          row.setAttribute("aria-label", `PC ${provider.title}, SSH ${sshStatus?.state ?? "disconnected, no models"}`);
+          row.setAttribute("aria-label", `PC ${scrubPlaceholderAliases(provider.title)}, SSH ${sshStatus?.state ?? "disconnected, no models"}`);
           row.title = row.getAttribute("aria-label") ?? "";
           row.append(pcIcon(), text);
         } else {
           row.classList.add("model-row");
-          row.setAttribute("aria-label", `Model ${provider.models.join(", ") || "autodetect models"} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
+          row.setAttribute("aria-label", `Model ${displayModels.join(", ") || "autodetect models"} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
           row.title = row.getAttribute("aria-label") ?? "";
           row.append(modelIcon(), text);
         }
@@ -3999,8 +4137,8 @@ async function renderProviders() {
             try {
               await desktop.setSshConnected(provider.id, !running);
             } catch (error) {
-              status.textContent = String(
-                (error as Error)?.message ?? error,
+              status.textContent = scrubPlaceholderAliases(
+                String((error as Error)?.message ?? error),
               );
               toggle.disabled = false;
               return;
@@ -4041,17 +4179,19 @@ async function renderProviders() {
             "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels the remote LlamaRack / llama.cpp inference server on loopback only. Add a machine with SSH machine above.",
           ),
           ...unregisteredHosts.flatMap((sshHost) => {
+            const hostLabel =
+              sshHost.displayName ?? deviceDisplayName(sshHost.host);
             const row = element("div", `provider ssh-server pc-row ${sshHost.connected ? "connected" : "disconnected"}`);
             row.setAttribute("role", "group");
-            row.setAttribute("aria-label", `PC ${sshHost.host}, SSH ${sshHost.connected ? "connected" : "disconnected, no models"}`);
+            row.setAttribute("aria-label", `PC ${hostLabel}, SSH ${sshHost.connected ? "connected" : "disconnected, no models"}`);
             row.title = row.getAttribute("aria-label") ?? "";
             row.dataset.deviceTone = sshHost.connected ? "connected" : "disconnected";
             const label = element(
               "span",
               "",
               sshHost.connected
-                ? `${sshHost.host} · SSH connected · ${sshHost.models.length} models`
-                : `${sshHost.host} · SSH disconnected · 0 models`,
+                ? `${hostLabel} · SSH connected · ${sshHost.models.length} models`
+                : `${hostLabel} · SSH disconnected · 0 models`,
             );
             const toggle = element(
               "button",
@@ -4063,7 +4203,7 @@ async function renderProviders() {
               toggle.textContent = sshHost.connected
                 ? "Disconnecting"
                 : "Connecting";
-              label.textContent = `${sshHost.host} · SSH ${sshHost.connected ? "disconnecting" : "connecting"} · ${sshHost.provider ?? "llamarack"} port ${sshHost.remotePort ?? 8888}`;
+              label.textContent = `${hostLabel} · SSH ${sshHost.connected ? "disconnecting" : "connecting"} · ${providerLabels[sshHost.provider ?? ""] ?? sshHost.provider ?? "model server"} port ${sshHost.remotePort ?? 8888}`;
               try {
                 const result = await desktop.connectSsh(
                   sshHost.host,
@@ -4076,7 +4216,7 @@ async function renderProviders() {
                   },
                 );
                 if (result.approvalUrl) {
-                  label.textContent = `Tailscale check approval needed for ${sshHost.host}: `;
+                  label.textContent = `Tailscale check approval needed for ${hostLabel}: `;
                   const link = element("a", "", result.approvalUrl);
                   link.href = result.approvalUrl;
                   link.target = "_blank";
@@ -4087,14 +4227,14 @@ async function renderProviders() {
                   return;
                 }
                 if (!sshHost.connected && !result.connected) {
-                  label.textContent = `${sshHost.host} \u00b7 ${result.error ?? result.message ?? "did not connect."}`;
+                  label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(result.error ?? result.message ?? "did not connect.")}`;
                   toggle.disabled = false;
                   toggle.textContent = "Connect";
                   return;
                 }
                 if (result.connected && (result.inferenceUrl || result.ollamaUrl)) {
                   await desktop.saveProvider({
-                    title: sshHost.host,
+                    title: hostLabel,
                     ssh: {
                       mode: "managed",
                       host: sshHost.host,
@@ -4107,20 +4247,29 @@ async function renderProviders() {
                   });
                 }
               } catch (error) {
-                label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
+                label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(String((error as Error)?.message ?? error))}`;
                 toggle.disabled = false;
                 toggle.textContent = sshHost.connected ? "Disconnect" : "Connect";
                 return;
               }
               await renderProviders();
             };
-            toggle.setAttribute("aria-label", `${sshHost.connected ? "Disconnect" : "Connect"} ${sshHost.host}`);
+            toggle.setAttribute("aria-label", `${sshHost.connected ? "Disconnect" : "Connect"} ${hostLabel}`);
             toggle.title = toggle.getAttribute("aria-label") ?? "";
             row.append(pcIcon(), label, toggle);
             return [
               row,
               ...(sshHost.connected
-                ? sshHost.models.map((name: string) => modelRowEl(name, sshHost.host))
+                ? modelDisplayNames(
+                    sshHost.models.map((name: string) => ({
+                      ...sshHost.modelInfo?.[name],
+                      id: name,
+                      device: hostLabel,
+                      providerLabel:
+                        providerLabels[sshHost.provider ?? ""] ??
+                        sshHost.provider,
+                    })),
+                  ).map((name) => modelRowEl(name, hostLabel))
                 : []),
             ];
           }),
@@ -4303,7 +4452,7 @@ function showOllamaResult(result: { url: string; models: string[] | null }) {
   const box = byId("ollama-result");
   box.className = `result ${result.models ? "ok" : "off"}`;
   box.textContent = result.models
-    ? `Reached ${result.url}: ${result.models.length} model${result.models.length === 1 ? "" : "s"} (${result.models.slice(0, 4).join(", ")}${result.models.length > 4 ? ", ..." : ""})`
+    ? `Reached ${result.url}: ${result.models.length} model${result.models.length === 1 ? "" : "s"} (${modelDisplayNames(result.models.slice(0, 4).map((id) => ({ id }))).join(", ")}${result.models.length > 4 ? ", ..." : ""})`
     : `Nothing answers at ${result.url}.`;
 }
 
@@ -4631,7 +4780,12 @@ function wireSettings() {
           : (editingProvider?.title ?? providerLabels[kind.value]),
         ssh,
         connect: event.submitter !== null,
-        models: ssh ? [] : models.value.split(","),
+        models: ssh
+          ? []
+          : models.value
+              .split(",")
+              .map((m: string) => editingModelIds.get(m.trim()) ?? m.trim()),
+        modelInfo: editingProvider?.modelInfo,
         modelOverrides: readModelOverrides() ?? {},
         apiKey: ssh ? undefined : byId<HTMLInputElement>("provider-key").value,
         apiBase: ssh ? undefined : base.value,

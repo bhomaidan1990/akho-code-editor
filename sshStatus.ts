@@ -1,12 +1,13 @@
 import type { SshStatus } from "./hostApi";
 import type { McpNotice } from "./mcpNotices";
+import { scrubPlaceholderAliases } from "./modelLocation.ts";
 
 export function sshToggleLabel(status?: SshStatus): "Connect" | "Disconnect" {
   return status && status.state !== "failed" ? "Disconnect" : "Connect";
 }
 
 export function sshStatusDetail(status?: SshStatus): string {
-  return status?.detail ?? "Disconnected";
+  return scrubPlaceholderAliases(status?.detail ?? "Disconnected");
 }
 
 /** Defense in depth: the editor re-validates before rendering a link. */
@@ -35,8 +36,8 @@ export function sshApprovalNotice(
   const href = validatedApprovalUrl(status.approvalUrl);
   return {
     level: "warning",
-    title: `Approve SSH access to ${label}`,
-    message: status.detail,
+    title: `Approve SSH access to ${scrubPlaceholderAliases(label)}`,
+    message: scrubPlaceholderAliases(status.detail),
     dedupeKey: `ssh-approval:${providerId}`,
     autoDismissMs: 0,
     actions: href
