@@ -98,6 +98,7 @@ import {
 import {
   isManagedPlanPath,
   managedPlanDeleteWarning,
+  managedPlanRelativePath,
   planMarkdownStatus,
   renderPlanPreview,
 } from "./planPreview";
@@ -667,9 +668,12 @@ function toRelative(path: string) {
   const plain = path.startsWith("file://")
     ? decodeURIComponent(new URL(path).pathname)
     : path;
-  return plain.startsWith(workspacePath + "/")
-    ? plain.slice(workspacePath.length + 1)
-    : plain;
+  return (
+    managedPlanRelativePath(plain) ??
+    (plain.startsWith(workspacePath + "/")
+      ? plain.slice(workspacePath.length + 1)
+      : plain)
+  );
 }
 
 function cloneWithoutIds<T extends HTMLElement>(node: T): T {
@@ -733,6 +737,13 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
   if (binary) view.binaryName.textContent = binary.path;
   const plan = !review && tab?.planPreview ? tab : undefined;
   view.planPreview.hidden = !plan;
+  if (plan) {
+    view.planPreview.tabIndex = -1;
+    view.planPreview.setAttribute(
+      "aria-label",
+      `Protected managed plan preview ${plan.path}`,
+    );
+  }
   if (plan) {
     const content = plan.model.getValue();
     const active = isActivePlanPath(plan.path);
@@ -1674,7 +1685,11 @@ async function closeTab(tab: Tab, groupId = editorGroupsState.activeGroupId) {
   }
 }
 
-async function openFile(path: string, txId?: string, targetGroupId?: string) {
+async function openFile(
+  path: string,
+  txId?: string,
+  targetGroupId?: string,
+): Promise<boolean> {
   const pending = txId
     ? (selectReview(sessionReviews(reviewQueue, reviewScope), txId) ??
       reviewQueue.find(
@@ -1686,11 +1701,11 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
     openReviewTab(pending);
     desktop.sendToChat("desktop/focusSettings", "navigation");
     diffEditor?.focus();
-    if (pending.kind === "create") return;
+    if (pending.kind === "create") return true;
   } else {
     if (txId) {
       pendingOpenTxId = txId;
-      return;
+      return false;
     }
     if (review) hideReview();
   }
@@ -1699,14 +1714,22 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
   let groupId = targetGroupId ?? editorGroupsState.activeGroupId;
   let tab = groupTab(relative);
   if (tab?.planPreview && !pending) {
-    const content = await desktop.read(relative);
-    if (projectId !== activeProjectId) return;
+    let content: string;
+    try {
+      content = await desktop.read(relative);
+    } catch (error) {
+      noticeGentle(
+        `Could not open PLAN.md: ${error instanceof Error ? error.message : "Could not read the managed plan."}`,
+      );
+      return false;
+    }
+    if (projectId !== activeProjectId) return false;
     if (content !== tab.model.getValue()) {
       tab.model.setValue(content);
       tab.savedVersion = tab.model.getAlternativeVersionId();
     }
     activate(tab, groupId);
-    return;
+    return true;
   }
   if (!tab) {
     const ext = extensionOf(relative);
@@ -1725,15 +1748,28 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
         noticeGentle(
           error instanceof Error ? error.message : "Could not open file.",
         );
-        return;
+        return false;
       }
       content = "";
     } else if (binary) {
       content = "";
+    } else if (pending?.originalFileContent !== undefined) {
+      content = pending.originalFileContent;
     } else {
-      content = pending?.originalFileContent ?? (await desktop.read(relative));
+      try {
+        content = await desktop.read(relative);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Could not read the file.";
+        noticeGentle(
+          isManagedPlanPath(relative)
+            ? `Could not open PLAN.md: ${message}`
+            : `Could not open ${relative}: ${message}`,
+        );
+        return false;
+      }
     }
-    if (projectId !== activeProjectId) return;
+    if (projectId !== activeProjectId) return false;
     if (!getEditorGroup(editorGroupsState, groupId)) {
       groupId = editorGroupsState.activeGroupId;
     }
@@ -1766,6 +1802,33 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
   } else {
     activate(tab, groupId);
   }
+  return true;
+}
+
+async function openManagedPlan(path: string) {
+  const managed = managedPlanRelativePath(path);
+  const relative = managed ?? path;
+  closeOverlays();
+  const opened = await openFile(relative);
+  if (!opened) return;
+  split?.ensureEditorVisible();
+  if (!managed) {
+    focusGroupEditor(editorGroupsState.activeGroupId);
+    syncChatBounds();
+    return;
+  }
+  if (!activeTab?.planPreview || activeTab.path !== relative) {
+    noticeGentle(
+      "Could not open PLAN.md: protected preview did not become active.",
+    );
+    return;
+  }
+  const view = editorGroupViews.get(editorGroupsState.activeGroupId);
+  if (view) {
+    view.planPreview.scrollTop = 0;
+    view.planPreview.focus({ preventScroll: true });
+  }
+  syncChatBounds();
 }
 
 function insertText(text: string) {
@@ -2213,10 +2276,23 @@ function isActivePlanPath(path: string): boolean {
 }
 
 async function deleteManagedPlan(path: string) {
-  const tab = openTabForPath(path);
-  const warning = managedPlanDeleteWarning(path, {
-    active: isActivePlanPath(path),
-    running: isActivePlanPath(path) && planPanelState?.running === true,
+  const relative = managedPlanRelativePath(path);
+  if (!relative) {
+    noticeGentle("Only managed plan files can be deleted this way.");
+    return;
+  }
+  if (isActivePlanPath(relative) && planPanelState?.sessionId) {
+    desktop.sendToChat("desktop/planAction", {
+      sessionId: planPanelState.sessionId,
+      action: "delete",
+    });
+    return;
+  }
+  const wasActive = isActivePlanPath(relative);
+  const tab = openTabForPath(relative);
+  const warning = managedPlanDeleteWarning(relative, {
+    active: wasActive,
+    running: wasActive && planPanelState?.running === true,
     status: tab ? planMarkdownStatus(tab.model.getValue()) : undefined,
   });
   if (!warning) {
@@ -2229,8 +2305,11 @@ async function deleteManagedPlan(path: string) {
   ]);
   if (choice !== "delete") return;
   try {
-    await desktop.deleteFile(path);
+    await desktop.deleteFile(relative);
     if (tab) await closeTabEverywhere(tab);
+    managedPlanPaths = managedPlanPaths.filter((item) => item !== relative);
+    syncPlanPanel(wasActive ? undefined : planPanelState);
+    await refreshManagedPlans(true);
     await renderDir(".", tree, 0);
     watchOpenDirs();
     void refreshGit();
@@ -5213,6 +5292,8 @@ function showPanel(next: PanelTab | null) {
     void refreshLogs(true);
   } else if (next === "problems") {
     renderProblems();
+  } else if (next === "plan-execution") {
+    void refreshManagedPlans(true);
   }
 }
 
@@ -5353,11 +5434,80 @@ function saveFilteredLogs() {
 }
 
 let planPanelState: PlanPanelState | undefined;
+let lastPlanMarkdownPath: string | undefined;
+let managedPlanPaths: string[] = [];
+let managedPlansProjectId: string | null | undefined;
+let managedPlansLoading = false;
+
+async function closeDeletedPlanTab(path: string) {
+  const relative = managedPlanRelativePath(path);
+  if (!relative) return;
+  const tab = openTabForPath(relative);
+  if (!tab?.planPreview) return;
+  try {
+    await desktop.read(relative);
+  } catch {
+    await closeTabEverywhere(tab);
+  }
+}
+
+async function refreshManagedPlans(force = false) {
+  const projectId = activeProjectId;
+  if (!projectId) {
+    managedPlanPaths = [];
+    managedPlansProjectId = null;
+    return;
+  }
+  if (managedPlansLoading) return;
+  if (!force && managedPlansProjectId === projectId) return;
+  managedPlansLoading = true;
+  try {
+    const entries = await desktop.list(".continue/plans");
+    const candidates = entries
+      .filter(
+        (entry) =>
+          entry.isDir &&
+          !entry.name.includes("/") &&
+          !entry.name.includes("\\"),
+      )
+      .map((entry) => `.continue/plans/${entry.name}/PLAN.md`)
+      .filter(isManagedPlanPath);
+    const existing = await Promise.all(
+      candidates.map(async (candidate) => {
+        const dir = candidate.slice(0, -"/PLAN.md".length);
+        const files = await desktop.list(dir).catch(() => []);
+        return files.some((entry) => !entry.isDir && entry.name === "PLAN.md")
+          ? candidate
+          : undefined;
+      }),
+    );
+    if (projectId !== activeProjectId) return;
+    managedPlanPaths = existing
+      .filter((path): path is string => Boolean(path))
+      .sort();
+    managedPlansProjectId = projectId;
+  } catch {
+    if (projectId !== activeProjectId) return;
+    managedPlanPaths = [];
+    managedPlansProjectId = projectId;
+  } finally {
+    managedPlansLoading = false;
+    if (projectId === activeProjectId) {
+      wirePlanPanelBody(byId("plan-execution-panel-body"), planPanelState);
+    }
+  }
+}
 
 function syncPlanPanel(state: PlanPanelState | undefined) {
+  const previousPath = lastPlanMarkdownPath;
   planPanelState = state;
-  for (const bodyId of ["plan-execution-panel-body"]) {
-    wirePlanPanelBody(byId(bodyId), state);
+  lastPlanMarkdownPath = state?.markdownPath;
+  wirePlanPanelBody(byId("plan-execution-panel-body"), state);
+  if (previousPath !== lastPlanMarkdownPath) {
+    if (previousPath) void closeDeletedPlanTab(previousPath);
+    void refreshManagedPlans(true);
+  } else {
+    void refreshManagedPlans();
   }
 }
 
@@ -5365,10 +5515,19 @@ function wirePlanPanelBody(
   body: HTMLElement,
   state: PlanPanelState | undefined,
 ) {
-  body.innerHTML = renderPlanPanel(state);
-  const open = body.querySelector<HTMLButtonElement>("[data-plan-open]");
-  if (open) {
-    open.onclick = () => void openFile(open.dataset.planOpen ?? "");
+  const managedPlans =
+    managedPlansProjectId === activeProjectId ? managedPlanPaths : [];
+  body.innerHTML = renderPlanPanel(state, managedPlans);
+  for (const open of body.querySelectorAll<HTMLButtonElement>(
+    "[data-plan-open]",
+  )) {
+    open.onclick = () => void openManagedPlan(open.dataset.planOpen ?? "");
+  }
+  for (const remove of body.querySelectorAll<HTMLButtonElement>(
+    "[data-plan-delete]",
+  )) {
+    remove.onclick = () =>
+      void deleteManagedPlan(remove.dataset.planDelete ?? "");
   }
   const start = body.querySelector<HTMLButtonElement>("[data-plan-start]");
   if (start && state) {

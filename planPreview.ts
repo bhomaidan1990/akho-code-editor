@@ -23,6 +23,13 @@ export function managedPlanId(path: string): string | undefined {
     .match(/(?:^|\/)\.continue\/plans\/([^/]+)\/PLAN\.md$/)?.[1];
 }
 
+export function managedPlanRelativePath(
+  path: string,
+): string | undefined {
+  const id = managedPlanId(path);
+  return id ? `.continue/plans/${id}/PLAN.md` : undefined;
+}
+
 export interface ManagedPlanDeleteOptions {
   active?: boolean;
   running?: boolean;
@@ -249,9 +256,10 @@ export function renderPlanPreview(
     ? `<p class="plan-objective">${objective.map(inline).join(" ")}</p>`
     : "";
   const deleteId = options.path ? managedPlanId(options.path) : undefined;
+  const deleteDisabled = Boolean(options.active && options.running);
   const deleteHtml =
     deleteId && options.path
-      ? `<div class="plan-preview-actions"><span class="plan-managed-note">Managed plan, read-only for agents. You can delete it.</span><button type="button" class="button secondary small plan-delete" data-plan-delete="${escapeHtml(options.path)}" aria-label="Delete managed plan ${escapeHtml(deleteId)}" title="Delete managed plan ${escapeHtml(deleteId)}">Delete managed plan</button></div>`
+      ? `<div class="plan-preview-actions"><span class="plan-managed-note">Managed plan, read-only for agents. You can delete it.${deleteDisabled ? " Stop the active run before deleting this plan." : ""}</span><button type="button" class="button secondary small plan-delete" data-plan-delete="${escapeHtml(options.path)}" aria-label="Delete managed plan ${escapeHtml(deleteId)}" title="${deleteDisabled ? "Stop the active run before deleting this plan" : `Delete managed plan ${escapeHtml(deleteId)}`}"${deleteDisabled ? " disabled" : ""}>Delete managed plan</button></div>`
       : "";
 
   return `<article class="plan-preview" aria-label="Protected preview">

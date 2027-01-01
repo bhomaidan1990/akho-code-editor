@@ -152,6 +152,7 @@ export interface PlanPanelState {
   actionDisabled?: boolean;
   error?: string;
   running?: boolean;
+  canDeletePlan?: boolean;
 }
 
 export interface ProjectState {

@@ -4,6 +4,7 @@ import {
   isManagedPlanPath,
   managedPlanDeleteWarning,
   managedPlanId,
+  managedPlanRelativePath,
   PLAN_STATUS_LABELS,
   renderPlanPreview,
 } from "./planPreview.ts";
@@ -162,4 +163,16 @@ test("human delete action only for managed plans, active warning clear", () => {
     renderPlanPreview(markdown, { path: "docs/PLAN.md" }),
     /data-plan-delete/,
   );
+});
+
+test("absolute managed plan paths normalize to workspace relative", () => {
+  assert.equal(
+    managedPlanRelativePath("/workspace/.continue/plans/p1/PLAN.md"),
+    ".continue/plans/p1/PLAN.md",
+  );
+  assert.equal(
+    managedPlanRelativePath("/host/home/user/project/.continue/plans/p-2/PLAN.md"),
+    ".continue/plans/p-2/PLAN.md",
+  );
+  assert.equal(managedPlanRelativePath("docs/PLAN.md"), undefined);
 });

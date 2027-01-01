@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { renderPlanPanel } from "./planPanel.ts";
 
 test("bottom panel Plan card keeps exact wording rows and actions", () => {
@@ -46,4 +47,92 @@ test("no plan renders empty state, live rerender updates progress", () => {
   assert.match(before, /Plan 0 of 1 done/);
   assert.match(after, /Plan 1 of 1 done/);
   assert.match(after, /is-completed/);
+});
+
+test("bottom panel delete beside open only for managed plan, retention explicit", () => {
+  const html = renderPlanPanel(
+    {
+      sessionId: "s1",
+      completed: 4,
+      total: 4,
+      markdownPath: ".continue/plans/p1/PLAN.md",
+      showAction: false,
+      running: true,
+      canDeletePlan: false,
+      tasks: [{ id: "1", title: "Done", status: "completed" }],
+    },
+    [
+      ".continue/plans/p1/PLAN.md",
+      ".continue/plans/old-2/PLAN.md",
+      "docs/PLAN.md",
+    ],
+  );
+  assert.match(
+    html,
+    /data-plan-open="\.continue\/plans\/p1\/PLAN\.md"[^>]*>Open PLAN\.md</,
+  );
+  assert.match(
+    html,
+    /data-plan-delete="\.continue\/plans\/p1\/PLAN\.md"[^>]*aria-label="Delete managed plan p1"[^>]*>Delete managed plan</,
+  );
+  assert.ok(
+    html.indexOf("Open PLAN.md") < html.indexOf("Delete managed plan"),
+    "delete sits beside open in the head actions",
+  );
+  assert.match(html, /Managed plans/);
+  assert.match(html, /Nothing is deleted automatically/);
+  assert.match(html, /data-plan-delete="\.continue\/plans\/old-2\/PLAN\.md"/);
+  assert.match(html, /aria-label="Delete managed plan old-2"/);
+  assert.doesNotMatch(html, /data-plan-delete="docs\/PLAN\.md"/);
+  assert.match(html, /Stop the active run before deleting this plan/);
+  assert.match(
+    html,
+    /data-plan-delete="\.continue\/plans\/p1\/PLAN\.md"[^>]*disabled/,
+  );
+  const deletable = renderPlanPanel({
+    sessionId: "s1",
+    completed: 4,
+    total: 4,
+    markdownPath: "/workspace/.continue/plans/p1/PLAN.md",
+    showAction: false,
+    canDeletePlan: true,
+    tasks: [{ id: "1", title: "Done", status: "completed" }],
+  });
+  assert.match(deletable, /aria-label="Delete managed plan p1"/);
+  assert.doesNotMatch(deletable, /data-plan-delete="[^"]*"[^>]*disabled/);
+  const unmanaged = renderPlanPanel({
+    sessionId: "s1",
+    completed: 0,
+    total: 1,
+    markdownPath: "docs/PLAN.md",
+    showAction: false,
+    tasks: [{ id: "1", title: "Task", status: "pending" }],
+  });
+  assert.match(unmanaged, /Open PLAN\.md/);
+  assert.doesNotMatch(unmanaged, /data-plan-delete/);
+});
+
+test("retention list shows with no current plan, workbench wires open and delete", () => {
+  const html = renderPlanPanel(undefined, [".continue/plans/old-1/PLAN.md"]);
+  assert.match(html, /No plan in this session yet/);
+  assert.match(html, /data-plan-open="\.continue\/plans\/old-1\/PLAN\.md"/);
+  assert.match(html, /data-plan-delete="\.continue\/plans\/old-1\/PLAN\.md"/);
+  const workbench = readFileSync(
+    new URL("./workbench.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    workbench,
+    /querySelectorAll<HTMLButtonElement>\(\s*"\[data-plan-open\]"/,
+  );
+  assert.match(
+    workbench,
+    /querySelectorAll<HTMLButtonElement>\(\s*"\[data-plan-delete\]"/,
+  );
+  assert.match(workbench, /openManagedPlan/);
+  assert.match(workbench, /ensureEditorVisible/);
+  assert.match(workbench, /Could not open PLAN\.md/);
+  assert.match(workbench, /refreshManagedPlans/);
+  assert.match(workbench, /desktop\/planAction"[\s\S]*action: "delete"/);
+  assert.match(workbench, /managedPlanRelativePath/);
 });

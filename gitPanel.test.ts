@@ -154,7 +154,7 @@ function gitState(overrides: Record<string, unknown> = {}): any {
     ...overrides,
   };
 }
-function render(state: any, diff?: any) {
+function render(state: any, diff?: any, extra: any = {}) {
   Object.assign(globalThis, {
     document: {
       createElement: (tag: string) => new FakeEl(tag),
@@ -169,6 +169,7 @@ function render(state: any, diff?: any) {
     openDiff: async () => {},
     closeDiff: () => {},
     refresh: async () => {},
+    ...extra,
   });
   return { container, actions };
 }
@@ -283,6 +284,15 @@ test("managed plan files hidden by default, shown on toggle, badge follows", () 
   const hidden = render(gitState({ files }));
   assert.ok(!texts(hidden.container).includes(".continue/plans/p1"));
   assert.ok(texts(hidden.container).some((t) => /1 managed plan file hidden/.test(t)));
-  const shown = render(gitState({ files }));
-  assert.ok(texts(shown.container).length > 0);
+  const deleted: string[] = [];
+  const shown = render(gitState({ files }), undefined, {
+    showManagedPlans: true,
+    deleteManagedPlan: async (path: string) => void deleted.push(path),
+  });
+  const trash = findAll(shown.container, "button").find(
+    (b) => b.title === "Delete managed plan",
+  );
+  assert.ok(trash, "shown managed plan has a delete action");
+  trash?.onclick?.();
+  assert.deepEqual(deleted, [".continue/plans/p1/PLAN.md"]);
 });
