@@ -2684,9 +2684,23 @@ function renderSettingsState() {
   byId("compact-threshold-value").textContent = `${thresholdPercent}%`;
 }
 
+const LEGACY_OLLAMA_STORAGE_KEY = "akho.legacyOllamaEnabled";
+let existingLegacyOllama = false;
+function legacyOllamaEnabled() {
+  try {
+    return localStorage.getItem(LEGACY_OLLAMA_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 function syncLegacyOllamaUi(legacy: boolean) {
-  byId("ollama-edit").hidden = !legacy;
-  if (!legacy) return;
+  const visible = legacy || existingLegacyOllama || legacyOllamaEnabled();
+  byId("ollama-edit").hidden = !visible;
+  const providerOption = byId<HTMLSelectElement>("provider-kind").querySelector<HTMLOptionElement>("option[value=ollama]");
+  if (providerOption) providerOption.hidden = providerOption.disabled = !visible;
+  const startOption = byId<HTMLSelectElement>("ssh-mode").querySelector<HTMLOptionElement>("option[value=start]");
+  if (startOption) startOption.hidden = startOption.disabled = !visible;
+  if (!visible) return;
   wireOllamaParallel();
   if (
     !ollamaParallelDirty &&
@@ -4391,11 +4405,11 @@ async function renderProviders(duplicateCleanupDone = false) {
   await renderPlaintextSecrets(info.canStoreKeys);
   // Providers persist in app settings, the source of truth.
   byId<HTMLDetailsElement>("provider-add").hidden = false;
-  syncLegacyOllamaUi(
+  existingLegacyOllama =
     info.providers.some((provider) => provider.provider === "ollama") ||
-      Boolean(info.ollamaUrl) ||
-      byId<HTMLSelectElement>("provider-kind").value === "ollama",
-  );
+    Boolean(info.ollamaUrl) ||
+    byId<HTMLSelectElement>("provider-kind").value === "ollama";
+  syncLegacyOllamaUi(existingLegacyOllama);
   const addServer = byId<HTMLButtonElement>("server-add");
   addServer.disabled = false;
   addServer.title = "";
@@ -4692,6 +4706,24 @@ async function saveOllamaParallel() {
 }
 
 function wireSettings() {
+  const legacyToggle = byId<HTMLInputElement>("legacy-ollama-enabled");
+  legacyToggle.checked = legacyOllamaEnabled();
+  legacyToggle.onchange = () => {
+    try {
+      localStorage.setItem(LEGACY_OLLAMA_STORAGE_KEY, String(legacyToggle.checked));
+    } catch {}
+    if (!legacyToggle.checked && !existingLegacyOllama) {
+      const kindSelect = byId<HTMLSelectElement>("provider-kind");
+      if (kindSelect.value === "ollama") {
+        kindSelect.value = "llamarack";
+        kindSelect.dispatchEvent(new Event("change"));
+      }
+      const modeSelect = byId<HTMLSelectElement>("ssh-mode");
+      if (modeSelect.value === "start") modeSelect.value = "managed";
+    }
+    syncLegacyOllamaUi(existingLegacyOllama);
+  };
+  syncLegacyOllamaUi(existingLegacyOllama);
   desktop.onSshStatus(() => {
     void syncSshApprovalNotices();
     if (!byId("settings").hidden) void renderProviders();
@@ -4821,7 +4853,7 @@ function wireSettings() {
           : "optional";
     byId("provider-models-label").querySelector(".muted")!.textContent =
       localServer ? "optional, comma separated" : "comma separated";
-    if (kind.value === "ollama") syncLegacyOllamaUi(true);
+    syncLegacyOllamaUi(kind.value === "ollama");
   };
   for (const button of buttons) {
     const connection = button.dataset.connection as keyof typeof modelIcons;
@@ -6415,7 +6447,7 @@ function runShortcut(command: string) {
     palette: openPalette,
     "quick-open": openQuickOpen,
     settings: openSettings,
-    "ollama-ssh": () => {
+    "ssh-models": () => {
       void openSettings();
       byId("server-ssh").click();
     },

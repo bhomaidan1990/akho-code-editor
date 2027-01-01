@@ -101,7 +101,7 @@
             </div>
             <div class="card">
               <h2>Models</h2>
-              <button class="button secondary small" data-command="ollama-ssh">
+              <button class="button secondary small" data-command="ssh-models">
                 Connect via SSH
               </button>
               <div id="welcome-models"></div>
@@ -685,6 +685,13 @@
                   <div id="provider-list" class="provider-list"></div>
                   <div id="ssh-hosts" class="provider-list"></div>
                 </div>
+                <label class="row" for="legacy-ollama-enabled">
+                  <span>
+                    Legacy providers (deprecated)
+                    <span class="muted">Show Ollama models. LlamaRack / llama.cpp stays the default.</span>
+                  </span>
+                  <input id="legacy-ollama-enabled" name="legacy-ollama-enabled" autocomplete="off" type="checkbox" role="switch" aria-label="Show legacy Ollama models" />
+                </label>
                 <div id="ollama-edit" hidden>
                   <p class="muted">
                     Legacy Ollama address, explicit only. LlamaRack / llama.cpp is the default local and SSH inference server.
@@ -759,8 +766,8 @@
                           <option value="managed">
                             Connect to running LlamaRack / llama.cpp
                           </option>
-                          <option value="start">
-                            Start Ollama and connect (legacy explicit)
+                          <option value="start" hidden>
+                            Start Ollama and connect (legacy, deprecated)
                           </option>
                           <option value="existing">
                             Use an existing tunnel
@@ -858,7 +865,7 @@
                       <select id="provider-kind" name="provider-kind" autocomplete="off">
                         <option value="llamarack">LlamaRack / llama.cpp</option>
                         <option value="openai">OpenAI</option>
-                        <option value="ollama">Ollama (legacy)</option>
+                        <option value="ollama" hidden>Ollama (legacy, deprecated)</option>
                         <option value="ssh" hidden>SSH machine</option>
                         <option value="anthropic">Anthropic</option>
                         <option value="gemini">Google Gemini</option>
