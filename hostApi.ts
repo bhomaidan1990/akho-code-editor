@@ -533,6 +533,9 @@ export function createHostApi(): HostApi {
   };
   let socket: WebSocket | undefined;
   let chatFrameReloaded = false;
+  let sshBridgeFrame: HTMLIFrameElement | null = null;
+  let sshBridgeListening = false;
+  const knownSshMachines = new Map<string, any>();
   let socketWorkspace = "";
   const pending = new Map<
     string,
@@ -745,18 +748,48 @@ export function createHostApi(): HostApi {
     );
   }
 
+  async function fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+    label: string,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (controller.signal.aborted)
+        throw new Error(
+          `${label} timed out after ${Math.round(timeoutMs / 1000)}s. Check the backend and machine, then click Connect again.`,
+        );
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function api(
     path: string,
     init: RequestInit = {},
     retried = false,
+    timeoutMs = 0,
   ): Promise<any> {
-    const response = await fetch(`${backendUrl}${path}`, {
+    const request = {
       ...init,
       headers: {
         "content-type": "application/json",
         ...init.headers,
       },
-    });
+    };
+    const response = timeoutMs
+      ? await fetchWithTimeout(
+          `${backendUrl}${path}`,
+          request,
+          timeoutMs,
+          path.includes("/ssh/") ? "SSH status" : "Backend request",
+        )
+      : await fetch(`${backendUrl}${path}`, request);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = body.error ?? `backend ${response.status}`;
@@ -806,6 +839,7 @@ export function createHostApi(): HostApi {
     frame.src = id
       ? `/chat/?workspace=${encodeURIComponent(id)}&reload=${Date.now()}`
       : "about:blank";
+    installSshBridge();
   }
 
   function notifyProjects() {
@@ -974,6 +1008,8 @@ export function createHostApi(): HostApi {
             entry.displayName ??
             entry.label ??
             modelDisplayName({ id: entry.host, title: entry.host });
+          knownSshMachines.set(String(entry.host).toLowerCase(), entry);
+          knownSshMachines.set(String(label).toLowerCase(), entry);
           const modelIds = entry.connected ? [...entry.models] : [];
           return {
             id: entry.host,
@@ -1004,25 +1040,21 @@ export function createHostApi(): HostApi {
         });
     };
     const setConnected = async (id: string, connected: boolean) => {
-      const hosts = await host.sshHosts();
-      const wanted = String(id ?? "").trim().toLowerCase();
-      const machine = hosts.find((entry: any) =>
-        [entry.host, entry.id, entry.displayName, entry.label].some(
-          (value) =>
-            value && String(value).trim().toLowerCase() === wanted,
-        ),
-      );
-      if (!machine) throw new Error(`unknown SSH device ${id}`);
+      const wanted = String(id ?? "").trim();
+      if (!wanted) throw new Error("unknown SSH device: empty id");
+      const machine = knownSshMachines.get(wanted.toLowerCase());
+      const hostName = String(machine?.host ?? wanted);
+      const label = machine?.displayName ?? machine?.label ?? hostName;
       if (connected) {
         const result = await host.saveProvider({
-          title: machine.displayName ?? machine.host,
+          title: label,
           ssh: {
             mode: "managed",
-            host: machine.host,
-            user: machine.user,
-            sshPort: machine.sshPort,
-            provider: machine.provider ?? "llamarack",
-            remotePort: machine.remotePort ?? 8888,
+            host: hostName,
+            user: machine?.user,
+            sshPort: machine?.sshPort,
+            provider: machine?.provider ?? "llamarack",
+            remotePort: machine?.remotePort ?? 8888,
             autoConnect: false,
           },
         });
@@ -1033,35 +1065,114 @@ export function createHostApi(): HostApi {
           throw new Error(result.warning);
         }
       } else {
-        await host.connectSsh(machine.host, true, {
-          user: machine.user,
-          sshPort: machine.sshPort,
-          provider: machine.provider,
-          remotePort: machine.remotePort,
+        await host.connectSsh(hostName, true, {
+          user: machine?.user,
+          sshPort: machine?.sshPort,
+          provider: machine?.provider,
+          remotePort: machine?.remotePort,
         });
         const info = await host.settings();
         for (const provider of info.providers) {
           if (
             provider.origin === "ssh" &&
-            provider.originName === machine.host
+            provider.originName === hostName
           ) {
             await host.removeProvider(provider.id);
           }
         }
       }
-      return list();
+      const rows = await list();
+      const row = rows.find(
+        (entry: any) =>
+          String(entry.id).toLowerCase() === hostName.toLowerCase() ||
+          String(entry.label).toLowerCase() === String(label).toLowerCase(),
+      );
+      if (connected && !row?.connected)
+        throw new Error(
+          `SSH connect to ${label} did not connect: status still disconnected${row?.detail ? ` (${row.detail})` : ""}. Check the machine is on and reachable, then click Connect again.`,
+        );
+      if (connected && !row?.modelIds.length)
+        throw new Error(
+          `SSH connected to ${label} but no models were discovered. Check the remote model server, then click Connect again.`,
+        );
+      if (!connected && row?.connected)
+        throw new Error(
+          `SSH disconnect from ${label} did not disconnect: status still connected. Click Disconnect again.`,
+        );
+      return rows;
     };
+    const bridge = { list, setConnected };
     const install = () => {
       try {
-        (frame.contentWindow as any).desktopSshMachines = {
-          list,
-          setConnected,
-        };
-      } catch {}
+        const win = frame.contentWindow as any;
+        if (!win) throw new Error("chat frame has no window yet");
+        win.desktopSshMachines = bridge;
+        if (win.desktopSshMachines !== bridge)
+          throw new Error("bridge assignment did not stick");
+        delete frame.dataset.sshBridgeError;
+        win.postMessage?.(
+          { type: "akho/sshMachinesReady" },
+          location.origin,
+        );
+      } catch (error) {
+        frame.dataset.sshBridgeError =
+          error instanceof Error ? error.message : String(error);
+        console.error(
+          "SSH bridge install failed:",
+          frame.dataset.sshBridgeError,
+        );
+      }
     };
-    if (!frame.dataset.sshBridge) {
-      frame.dataset.sshBridge = "1";
+    if (sshBridgeFrame !== frame) {
+      sshBridgeFrame = frame;
       frame.addEventListener("load", install);
+    }
+    if (!sshBridgeListening) {
+      sshBridgeListening = true;
+      window.addEventListener("message", async (event: MessageEvent) => {
+        if (event.origin !== location.origin) return;
+        const data = event.data;
+        if (data?.type !== "akho/sshMachines") return;
+        if (
+          event.source &&
+          frame.contentWindow &&
+          event.source !== frame.contentWindow
+        )
+          return;
+        const reply = (payload: Record<string, unknown>) => {
+          try {
+            frame.contentWindow?.postMessage(
+              {
+                type: "akho/sshMachinesResult",
+                requestId: data.requestId,
+                ...payload,
+              },
+              location.origin,
+            );
+          } catch {}
+        };
+        try {
+          const rows =
+            data.action === "list"
+              ? await list()
+              : data.action === "setConnected"
+                ? await setConnected(
+                    String(data.id ?? ""),
+                    Boolean(data.connected),
+                  )
+                : (() => {
+                    throw new Error(
+                      `unknown SSH bridge action ${String(data.action)}`,
+                    );
+                  })();
+          reply({ ok: true, rows });
+        } catch (error) {
+          reply({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      });
     }
     install();
   }
@@ -1085,7 +1196,9 @@ export function createHostApi(): HostApi {
   let capsPromise: Promise<any> | undefined;
   function capabilities(refresh = false): Promise<any> {
     if (refresh) capsPromise = undefined;
-    capsPromise ??= api("/api/capabilities").catch(() => null);
+    capsPromise ??= api("/api/capabilities", {}, false, 10000).catch(
+      () => null,
+    );
     return capsPromise;
   }
 
@@ -1356,7 +1469,7 @@ export function createHostApi(): HostApi {
     },
     openFolderPath: replaceFolder,
     async sshHosts() {
-      const body = await api("/api/ssh/status");
+      const body = await api("/api/ssh/status", {}, false, 10000);
       return (body.hosts ?? []).map((entry: any) => {
         const normalized = normalizeModels(entry.models, {
           device: entry.displayName ?? entry.label ?? entry.host,
@@ -1378,11 +1491,16 @@ export function createHostApi(): HostApi {
       });
     },
     async connectSsh(host, disconnect = false, machine) {
-      const response = await fetch(`${backendUrl}/api/ssh/connect`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ host, disconnect, ...machine }),
-      });
+      const response = await fetchWithTimeout(
+        `${backendUrl}/api/ssh/connect`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ host, disconnect, ...machine }),
+        },
+        120000,
+        "SSH connect",
+      );
       const body = await response.json().catch(() => ({}));
       // Structured expected outcomes (offline, approval) return as a
       // result the UI shows in place, never as a console HTTP error.
@@ -2197,5 +2315,6 @@ export function createHostApi(): HostApi {
     },
     popupMenu() {},
   };
+  installSshBridge();
   return host;
 }

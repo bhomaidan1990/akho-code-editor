@@ -18,6 +18,20 @@ let currentWorkspace: any = { id: "ws1", path: "/workspace", name: "workspace" }
 let responder: (msg: any) => unknown = () => undefined;
 let sshConnectModels: any = ["remote-model"];
 let sshStatusHosts: any = [{ host: "gpu-box", connected: false, models: [] }];
+let sshConnectReply: any = null;
+const windowListeners: Record<string, ((event: any) => void)[]> = {};
+const frameMessages: any[] = [];
+const fakeFrame: any = {
+  dataset: {},
+  src: "",
+  contentWindow: {
+    postMessage: (message: any) => frameMessages.push(message),
+  },
+  listeners: {} as Record<string, (() => void)[]>,
+  addEventListener(type: string, handler: () => void) {
+    (this.listeners[type] ??= []).push(handler);
+  },
+};
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -79,10 +93,12 @@ Object.assign(globalThis, {
       return null;
     },
     parent: { postMessage: () => {} },
-    addEventListener: () => {},
+    addEventListener: (type: string, handler: (event: any) => void) => {
+      (windowListeners[type] ??= []).push(handler);
+    },
   },
   document: {
-    getElementById: () => null,
+    getElementById: (id: string) => (id === "chat-frame" ? fakeFrame : null),
     body: { classList: { toggle() {} } },
   },
   fetch: async (url: string, init: any = {}) => {
@@ -159,6 +175,8 @@ Object.assign(globalThis, {
       });
     }
     if (path.endsWith("/api/ssh/connect")) {
+      if (sshConnectReply)
+        return reply(sshConnectReply.status ?? 200, sshConnectReply.body);
       return reply(200, {
         ok: true,
         host: "gpu-box",
@@ -1196,4 +1214,100 @@ test("saveProvider SSH probes empty connect models, migrates replicas across tun
   assert.match(empty.warning, /no models/i);
   assert.ok(!empty.warning.startsWith("SSH tunnel connected"));
   sshConnectModels = ["remote-model"];
+});
+
+test("ssh bridge installs eagerly and Connect posts backend connect without a status prefetch", async () => {
+  const slug1 = "lfm2-5-1-2b-instruct-q4-k-m-ctx32768-p1-cuda0-r1";
+  const slug2 = "lfm2-5-1-2b-instruct-q4-k-m-ctx32768-p1-cuda0-r2";
+  sshConnectModels = [slug1, slug2];
+  sshStatusHosts = [
+    {
+      host: "gpu-box",
+      connected: true,
+      models: [slug1, slug2],
+      provider: "llamarack",
+      remotePort: 8888,
+    },
+  ];
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? []
+      : msg.messageType === "config/addCustomProviderModel"
+        ? { added: true }
+        : undefined;
+  delete fakeFrame.contentWindow.desktopSshMachines;
+  fetchCalls.length = 0;
+  createHostApi();
+  const bridge = fakeFrame.contentWindow.desktopSshMachines;
+  assert.ok(bridge, "bridge absent before loadWorkspaces");
+  const rows = await bridge.setConnected("gpu-box", true);
+  assert.equal(fetchCalls[0].method, "POST");
+  assert.ok(fetchCalls[0].path.endsWith("/api/ssh/connect"), fetchCalls[0].path);
+  assert.equal(JSON.parse(fetchCalls[0].body).save, true);
+  assert.equal(rows[0].connected, true);
+  assert.match(rows[0].models.join(" "), /replica 1/);
+  assert.match(rows[0].models.join(" "), /replica 2/);
+  assert.ok(!JSON.stringify(rows).includes("fleet-"));
+  sshConnectModels = ["remote-model"];
+});
+
+test("ssh bridge reinstalls on frame load and answers postMessage list and errors", async () => {
+  sshStatusHosts = [{ host: "gpu-box", connected: false, models: [] }];
+  createHostApi();
+  fakeFrame.contentWindow = {
+    postMessage: (message: any) => frameMessages.push(message),
+  };
+  for (const handler of fakeFrame.listeners.load ?? []) handler();
+  assert.ok(
+    fakeFrame.contentWindow.desktopSshMachines,
+    "bridge absent after frame load",
+  );
+  frameMessages.length = 0;
+  for (const handler of windowListeners.message ?? [])
+    handler({
+      origin: "http://127.0.0.1:3001",
+      source: fakeFrame.contentWindow,
+      data: { type: "akho/sshMachines", action: "list", requestId: "r1" },
+    });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const reply = frameMessages.find(
+    (message) =>
+      message.type === "akho/sshMachinesResult" && message.requestId === "r1",
+  );
+  assert.ok(reply, "no postMessage reply");
+  assert.equal(reply.ok, true);
+  assert.equal(reply.rows[0].id, "gpu-box");
+  assert.equal(reply.rows[0].connected, false);
+});
+
+test("ssh bridge Connect rejects when status still disconnected or backend reports offline", async () => {
+  sshConnectModels = ["remote-model"];
+  sshStatusHosts = [{ host: "gpu-box", connected: false, models: [] }];
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? []
+      : msg.messageType === "config/addCustomProviderModel"
+        ? { added: true }
+        : undefined;
+  createHostApi();
+  const bridge = fakeFrame.contentWindow.desktopSshMachines;
+  assert.ok(bridge, "bridge absent");
+  await assert.rejects(
+    bridge.setConnected("gpu-box", true),
+    /still disconnected|did not connect/i,
+  );
+  sshConnectReply = {
+    body: {
+      ok: false,
+      connected: false,
+      state: "offline",
+      error: "gpu-box appears offline",
+      models: [],
+    },
+  };
+  try {
+    await assert.rejects(bridge.setConnected("gpu-box", true), /offline/);
+  } finally {
+    sshConnectReply = null;
+  }
 });
