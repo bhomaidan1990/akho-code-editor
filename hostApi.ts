@@ -93,9 +93,11 @@ export interface SshHostInfo {
   user?: string;
   sshPort?: number;
   remotePort?: number;
+  provider?: string;
   source?: string;
   connected: boolean;
   models: string[];
+  inferenceUrl?: string;
   ollamaUrl?: string;
   approvalUrl?: string;
   error?: string;
@@ -157,6 +159,7 @@ export type SshConnection =
       remotePort: number;
       localPort?: number;
       autoConnect: boolean;
+      provider?: string;
       startOllama?: boolean;
     };
 
@@ -368,6 +371,7 @@ export interface HostApi {
     machine?: {
       user?: string;
       sshPort?: number;
+      provider?: string;
       remotePort?: number;
       save?: boolean;
     },
@@ -839,7 +843,8 @@ export function createHostApi(): HostApi {
                   host: machine.host,
                   user: machine.user,
                   sshPort: machine.sshPort,
-                  remotePort: machine.remotePort ?? 11434,
+                  provider: machine.provider ?? "llamarack",
+                  remotePort: machine.remotePort ?? 8888,
                   autoConnect: false,
                 },
               });
@@ -853,6 +858,7 @@ export function createHostApi(): HostApi {
               await host.connectSsh(machine.host, true, {
                 user: machine.user,
                 sshPort: machine.sshPort,
+                provider: machine.provider,
                 remotePort: machine.remotePort,
               });
               const info = await host.settings();
@@ -1256,10 +1262,20 @@ export function createHostApi(): HostApi {
       if (input?.ssh) {
         const ssh = input.ssh;
         const hostName = String(ssh.host ?? "").trim();
+        const provider = String(
+          ssh.provider ?? input.provider ?? "llamarack",
+        ).toLowerCase();
         const result = await host.connectSsh(hostName, false, {
           user: ssh.user ? String(ssh.user) : undefined,
           sshPort: ssh.sshPort ? Number(ssh.sshPort) : undefined,
-          remotePort: ssh.remotePort ? Number(ssh.remotePort) : undefined,
+          provider,
+          remotePort: ssh.remotePort
+            ? Number(ssh.remotePort)
+            : provider === "ollama"
+              ? 11434
+              : provider === "llama.cpp"
+                ? 8080
+                : 8888,
           save: true,
         });
         if (result.approvalUrl) {
@@ -1269,7 +1285,7 @@ export function createHostApi(): HostApi {
             warning: `Tailscale check approval needed: ${result.approvalUrl} Approve it, then click Connect for ${hostName}.`,
           };
         }
-        if (!result.connected || !result.ollamaUrl) {
+        if (!result.connected || !(result.inferenceUrl || result.ollamaUrl)) {
           return {
             hasKey: false,
             persisted: true,
@@ -1280,10 +1296,14 @@ export function createHostApi(): HostApi {
           };
         }
         const title = String(input.title ?? hostName).trim() || hostName;
-        // Register as provider ollama at the tunnel root, not openai
-        // at /v1: only the Ollama provider reads /api/show metadata
-        // (thinking, vision, tools, context) and sends think options.
-        const apiBase = String(result.ollamaUrl).replace(/\/+$/, "");
+        const resultProvider = String(result.provider ?? provider);
+        const apiBase =
+          resultProvider === "ollama"
+            ? String(result.ollamaUrl ?? result.inferenceUrl).replace(
+                /\/+$/,
+                "",
+              )
+            : String(result.inferenceUrl).replace(/\/?$/, "/");
         const existing: CustomProviderModel[] =
           (await requestEnvelope(
             "config/listCustomProviderModels",
@@ -1293,20 +1313,20 @@ export function createHostApi(): HostApi {
           if (
             existing.some(
               (entry) =>
-                entry.name === model &&
                 entry.model === model &&
-                entry.apiBase === apiBase,
+                entry.apiBase.replace(/\/?$/, "/") ===
+                  apiBase.replace(/\/?$/, "/"),
             )
           ) {
             continue;
           }
           const added = await requestEnvelope("config/addCustomProviderModel", {
-            name: model,
+            name: `${model} (${hostName})`,
             apiBase,
             model,
-            provider: "ollama",
+            provider: resultProvider,
             origin: "ssh",
-            originName: title,
+            originName: hostName,
           });
           if (added?.error || added?.added === false) {
             throw new Error(

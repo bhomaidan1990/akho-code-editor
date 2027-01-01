@@ -391,8 +391,8 @@
         "id=\"welcome-terminal-hint\"",
         "Recent workspaces",
         "Folders you open appear here.",
-        "No Ollama server answers at",
-        "Set server address"
+        "No model server models discovered yet",
+        "Open model servers"
       ],
       "component": "index.html",
       "components": [
@@ -434,7 +434,7 @@
           "trigger": "no recent workspaces"
         },
         {
-          "result": "offline text with Set server address opening settings, test designConformance.test.ts editor.welcome.emptyOffline",
+          "result": "offline text with Open model servers opening settings, test designConformance.test.ts editor.welcome.emptyOffline",
           "status": "PASS",
           "trigger": "model server offline"
         },
@@ -459,7 +459,7 @@
     {
       "classification": "as-built/reference",
       "codeChecks": [
-        "Connected to ${host}. Pick a model in the chat composer.",
+        "Discovered model servers. Pick a model in the chat composer.",
         "Terminal needs an open folder",
         "attention",
         "Remove ${entry.name} from list",

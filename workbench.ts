@@ -2378,7 +2378,8 @@ const providerLabels: Record<string, string> = {
   deepseek: "DeepSeek",
   groq: "Groq",
   "openai-compatible": "OpenAI-compatible",
-  ollama: "Ollama",
+  ollama: "Ollama (legacy)",
+  llamarack: "LlamaRack / llama.cpp",
 };
 
 // Marked examples only: placeholder text, never defaults or logic.
@@ -2392,6 +2393,7 @@ const modelPlaceholders: Record<string, string> = {
   groq: "Example: model-id-from-provider-docs",
   "openai-compatible": "Example: my-model",
   ollama: "Leave empty to use every model on the server",
+  llamarack: "Leave empty to discover models from the server",
 };
 
 const tree = byId("tree");
@@ -2516,53 +2518,12 @@ function renderSettingsState() {
 }
 
 async function renderOllamaRow() {
-  const status = await desktop.ollamaStatus();
-  const { kind } = modelLocation("ollama", undefined, status.url);
-  const online = status.models !== null;
-  const row = byId("ollama-row");
-  const text = element("span", "provider-text");
-  text.append(
-    element(
-      "span",
-      "provider-name",
-      kind === "local" || !URL.canParse(status.url)
-        ? "Ollama"
-        : `Ollama on ${new URL(status.url).host}`,
-    ),
-    element(
-      "span",
-      "muted server-subline",
-      online
-        ? `${status.url} · ${status.models!.length} model${status.models!.length === 1 ? "" : "s"}`
-        : `${status.url} · ${(status as any).error ?? "nothing answers"}`,
-    ),
-  );
-  const state = element("span", `server-status ${online ? "" : "off"}`);
-  state.append(
-    element("span", "dot"),
-    element("span", "", online ? "Connected" : "Offline"),
-  );
-  const test = element("button", "button secondary small", "Test");
-  test.onclick = () => void renderOllamaRow();
-  const edit = element("button", "button secondary small", "Edit");
-  edit.onclick = () => {
-    const box = byId("ollama-edit");
-    box.hidden = !box.hidden;
-  };
-  row.className = `server-row pc-row ${online ? (kind === "local" ? "local" : "connected") : "offline"}`;
-  row.setAttribute("role", "group");
-  row.setAttribute("aria-label", `PC This PC, Ollama ${online ? "connected" : "offline"}`);
-  row.title = row.getAttribute("aria-label") ?? "";
-  row.replaceChildren(pcIcon(), text, state, test, edit);
-  let models = document.getElementById("ollama-models");
-  if (!models) {
-    models = element("div", "ollama-models");
-    models.id = "ollama-models";
-    row.after(models);
-  }
-  models.replaceChildren(
-    ...(online ? status.models!.map((name) => modelRowEl(name, "This PC")) : []),
-  );
+  // No default Ollama server row: LlamaRack / llama.cpp is the local
+  // default and explicit legacy Ollama providers render in the provider
+  // list like every other configured provider.
+  byId("ollama-row").hidden = true;
+  byId("ollama-edit").hidden = true;
+  document.getElementById("ollama-models")?.replaceChildren();
 }
 
 function applySettingsSearch(query: string) {
@@ -3285,15 +3246,20 @@ async function openFolderEntry(path: string) {
 }
 
 async function refreshOllama() {
-  const status = await desktop.ollamaStatus();
-  const online = status.models !== null;
-  const host = URL.canParse(status.url) ? new URL(status.url).host : status.url;
   const box = byId("welcome-models");
-  if (!online) {
+  const info = await desktop.settings().catch(() => null);
+  const models = [
+    ...new Set((info?.providers ?? []).flatMap((provider) => provider.models)),
+  ];
+  if (!models.length) {
     box.replaceChildren(
-      element("p", "muted", `No Ollama server answers at ${status.url}.`),
+      element(
+        "p",
+        "muted",
+        "No model server models discovered yet. Connect LlamaRack / llama.cpp locally or via SSH in Settings.",
+      ),
       Object.assign(
-        element("button", "button secondary", "Set server address"),
+        element("button", "button secondary", "Open model servers"),
         {
           onclick: () => void openSettings(),
         },
@@ -3303,7 +3269,7 @@ async function refreshOllama() {
   }
   const list = element("ul", "model-list");
   list.append(
-    ...status.models!.map((name) => {
+    ...models.map((name) => {
       const item = element("li");
       item.append(element("span", "dot ok"), element("span", "", name));
       return item;
@@ -3313,7 +3279,7 @@ async function refreshOllama() {
     element(
       "p",
       "muted",
-      `Connected to ${host}. Pick a model in the chat composer.`,
+      "Discovered model servers. Pick a model in the chat composer.",
     ),
     list,
   );
@@ -3671,7 +3637,7 @@ function resetProviderForm() {
   byId<HTMLInputElement>("provider-key").disabled = false;
   byId("provider-clear-key-label").hidden = true;
   const kind = byId<HTMLSelectElement>("provider-kind");
-  kind.value = "ollama";
+  kind.value = "llamarack";
   kind.dispatchEvent(new Event("change"));
 }
 
@@ -3783,9 +3749,11 @@ async function renderProviders() {
       toggle.disabled = true;
       try {
         if (machine) {
+          toggle.textContent = connected ? "Disconnecting" : "Connecting";
           const result = await desktop.connectSsh(machine.host, connected, {
             user: machine.user,
             sshPort: machine.sshPort,
+            provider: machine.provider,
             remotePort: machine.remotePort,
           });
           if (!connected && !result.connected) {
@@ -3797,6 +3765,7 @@ async function renderProviders() {
                 `${machine.host} did not connect.`;
             }
             toggle.disabled = false;
+            toggle.textContent = connected ? "Disconnect" : "Connect";
             return;
           }
           if (!result.connected) {
@@ -3810,7 +3779,8 @@ async function renderProviders() {
                 host: machine.host,
                 user: machine.user,
                 sshPort: machine.sshPort,
-                remotePort: machine.remotePort ?? 11434,
+                provider: machine.provider ?? "llamarack",
+                remotePort: machine.remotePort ?? 8888,
                 autoConnect: false,
               },
             });
@@ -3824,6 +3794,7 @@ async function renderProviders() {
           );
         }
         toggle.disabled = false;
+        toggle.textContent = connected ? "Disconnect" : "Connect";
         return;
       }
       await renderProviders();
@@ -4028,7 +3999,7 @@ async function renderProviders() {
           element(
             "p",
             "hint",
-            "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only. Add a machine with Ollama via SSH above.",
+            "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels the remote LlamaRack / llama.cpp inference server on loopback only. Add a machine with SSH machine above.",
           ),
           ...unregisteredHosts.flatMap((sshHost) => {
             const row = element("div", `provider ssh-server pc-row ${sshHost.connected ? "connected" : "disconnected"}`);
@@ -4050,6 +4021,10 @@ async function renderProviders() {
             );
             toggle.onclick = async () => {
               toggle.disabled = true;
+              toggle.textContent = sshHost.connected
+                ? "Disconnecting"
+                : "Connecting";
+              label.textContent = `${sshHost.host} · SSH ${sshHost.connected ? "disconnecting" : "connecting"} · ${sshHost.provider ?? "llamarack"} port ${sshHost.remotePort ?? 8888}`;
               try {
                 const result = await desktop.connectSsh(
                   sshHost.host,
@@ -4057,6 +4032,7 @@ async function renderProviders() {
                   {
                     user: sshHost.user,
                     sshPort: sshHost.sshPort,
+                    provider: sshHost.provider,
                     remotePort: sshHost.remotePort,
                   },
                 );
@@ -4068,14 +4044,16 @@ async function renderProviders() {
                   link.rel = "noreferrer";
                   label.append(link, " Approve it, then click Connect again.");
                   toggle.disabled = false;
+                  toggle.textContent = "Connect";
                   return;
                 }
                 if (!sshHost.connected && !result.connected) {
                   label.textContent = `${sshHost.host} \u00b7 ${result.error ?? result.message ?? "did not connect."}`;
                   toggle.disabled = false;
+                  toggle.textContent = "Connect";
                   return;
                 }
-                if (result.connected && result.ollamaUrl) {
+                if (result.connected && (result.inferenceUrl || result.ollamaUrl)) {
                   await desktop.saveProvider({
                     title: sshHost.host,
                     ssh: {
@@ -4083,7 +4061,8 @@ async function renderProviders() {
                       host: sshHost.host,
                       user: sshHost.user,
                       sshPort: sshHost.sshPort,
-                      remotePort: sshHost.remotePort ?? 11434,
+                      provider: sshHost.provider ?? result.provider ?? "llamarack",
+                      remotePort: sshHost.remotePort ?? result.remotePort ?? 8888,
                       autoConnect: false,
                     },
                   });
@@ -4091,6 +4070,7 @@ async function renderProviders() {
               } catch (error) {
                 label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
                 toggle.disabled = false;
+                toggle.textContent = sshHost.connected ? "Disconnect" : "Connect";
                 return;
               }
               await renderProviders();
@@ -4126,13 +4106,8 @@ async function renderProviders() {
   await renderPlaintextSecrets(info.canStoreKeys);
   // Providers persist in app settings, the source of truth.
   byId<HTMLDetailsElement>("provider-add").hidden = false;
-  byId("ollama-row").hidden = info.providers.some(
-    (provider) =>
-      provider.provider === "ollama" &&
-      !provider.ssh &&
-      provider.apiBase?.toLowerCase() ===
-        info.ollamaUrl.replace(/\/+$/, "").toLowerCase(),
-  );
+  byId("ollama-row").hidden = true;
+  byId("ollama-edit").hidden = true;
   const addServer = byId<HTMLButtonElement>("server-add");
   addServer.disabled = false;
   addServer.title = "";
@@ -4483,7 +4458,7 @@ function wireSettings() {
       : "Defaults to SSH host";
     if (!fields.disabled) {
       byId("provider-submit").textContent = start
-        ? "Save & start Ollama"
+        ? "Save & start Ollama (legacy)"
         : "Save & connect";
     }
     const localRoute = auto
@@ -4499,7 +4474,7 @@ function wireSettings() {
         ? `${localRoute} · Start and stop this tunnel yourself.`
         : `${localRoute} → ${host.value.trim() || "SSH host"}:${remote.value || "port"}` +
           (start
-            ? " · Runs ollama serve on the remote machine for this SSH session."
+            ? " · Legacy explicit: runs ollama serve on the remote machine for this SSH session."
             : "");
   };
   fields.oninput = syncSsh;
@@ -4517,19 +4492,20 @@ function wireSettings() {
       remotePort: remote.valueAsNumber,
       localPort: local.disabled ? undefined : local.valueAsNumber,
       autoConnect: false,
+      provider: mode.value === "start" ? "ollama" : "llamarack",
       startOllama: mode.value === "start",
     };
   };
   const syncKind = () => {
     const ssh = kind.value === "ssh";
-    const ollama = kind.value === "ollama" || ssh;
+    const ollama = kind.value === "ollama" || kind.value === "llamarack" || ssh;
     const connection = ssh ? "ssh" : ollama ? "local" : "cloud";
     for (const button of buttons) {
       const selected = button.dataset.connection === connection;
       button.setAttribute("aria-pressed", String(selected));
       button.disabled = Boolean(editingProvider) && !selected;
     }
-    byId("provider-kind-label").hidden = ollama;
+    byId("provider-kind-label").hidden = ssh;
     byId("provider-key-label").hidden = byId("provider-base-label").hidden =
       ssh;
     // SSH names are discovered only after connect, never typed or
@@ -4544,9 +4520,16 @@ function wireSettings() {
         : "Connect";
     models.placeholder = modelPlaceholders[ollama ? "ollama" : kind.value];
     base.required =
-      kind.value === "ollama" || kind.value === "openai-compatible";
-    base.placeholder = ollama
-      ? "http://localhost:11435"
+      kind.value === "ollama" ||
+      kind.value === "llamarack" ||
+      kind.value === "openai-compatible";
+    if (kind.value === "llamarack" && !base.value && !editingProvider) {
+      base.value = "http://127.0.0.1:8888/v1/";
+    }
+    base.placeholder = kind.value === "llamarack"
+      ? "http://127.0.0.1:8888/v1/"
+      : ollama
+        ? "http://localhost:11435"
       : "https://api.example.com/v1";
     byId("provider-base-label").querySelector(".muted")!.textContent =
       base.required ? "required" : "optional";
@@ -4561,7 +4544,7 @@ function wireSettings() {
       if (button.getAttribute("aria-pressed") === "true") return;
       kind.value =
         connection === "local"
-          ? "ollama"
+          ? "llamarack"
           : connection === "ssh"
             ? "ssh"
             : "openai";
@@ -4598,7 +4581,7 @@ function wireSettings() {
       saveResult = await desktop.saveProvider({
         ...(editingProvider ? { id: editingProvider.id } : {}),
         provider: ssh
-          ? "ollama"
+          ? (ssh.mode === "managed" ? (ssh.provider ?? "llamarack") : "llamarack")
           : kind.value === "openai-compatible"
             ? "openai"
             : kind.value,

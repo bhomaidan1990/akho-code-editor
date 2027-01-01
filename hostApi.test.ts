@@ -151,8 +151,11 @@ Object.assign(globalThis, {
       return reply(200, {
         ok: true,
         host: "gpu-box",
+        provider: "llamarack",
+        remotePort: 8888,
         connected: true,
         models: ["remote-model"],
+        inferenceUrl: "http://127.0.0.1:18250/v1/",
       });
     }
     if (path.includes("/binary?path=")) {
@@ -441,6 +444,34 @@ test("ssh connect tunnels on explicit request and disconnects", async () => {
     { host: "gpu-box", disconnect: false },
     { host: "gpu-box", disconnect: true },
   ]);
+});
+
+test("saveProvider SSH defaults to LlamaRack 8888 and accepts inferenceUrl", async () => {
+  fetchCalls.length = 0;
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? []
+      : msg.messageType === "config/addCustomProviderModel"
+        ? { added: true, name: msg.data.name, hasKey: false }
+        : undefined;
+  const host = createHostApi();
+  const result = await host.saveProvider({
+    title: "gpu-box",
+    ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
+  });
+  assert.match(result.warning, /SSH tunnel connected, 1 models/);
+  const body = JSON.parse(
+    fetchCalls.find((c) => c.path.endsWith("/api/ssh/connect")).body,
+  );
+  assert.equal(body.provider, "llamarack");
+  assert.equal(body.remotePort, 8888);
+  const add = sent.find(
+    (m) => m.messageType === "config/addCustomProviderModel",
+  );
+  assert.equal(add.data.provider, "llamarack");
+  assert.equal(add.data.apiBase, "http://127.0.0.1:18250/v1/");
+  assert.equal(add.data.originName, "gpu-box");
 });
 
 test("closing the last folder stays closed on reload of the workspace list", async () => {
