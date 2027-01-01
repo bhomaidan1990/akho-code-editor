@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sidebarModelLocation } from "./modelLocation.ts";
+import {
+  dedupeLocalTitle,
+  formatEndpointDisplay,
+  sidebarModelLocation,
+} from "./modelLocation.ts";
 
 const labels = { ollama: "Ollama", groq: "Groq", openai: "OpenAI" };
 const ollamaUrl = "http://localhost:11434";
@@ -105,5 +109,34 @@ test("sidebar model location: local, ssh, remote and cloud are distinct", () => 
       labels,
     ).kind,
     "cloud",
+  );
+});
+
+test("endpoint display is host and path without trailing slash", () => {
+  assert.equal(
+    formatEndpointDisplay("http://host.docker.internal:8888/v1/"),
+    "host.docker.internal:8888/v1",
+  );
+  assert.equal(
+    formatEndpointDisplay("https://models.example.com:11434///"),
+    "models.example.com:11434",
+  );
+  assert.equal(formatEndpointDisplay("not a url///"), "not a url");
+  assert.equal(formatEndpointDisplay(undefined), "");
+});
+
+test("Local title dedupes against the This PC group", () => {
+  assert.equal(
+    dedupeLocalTitle("Local", "LlamaRack / llama.cpp"),
+    "LlamaRack / llama.cpp",
+  );
+  assert.equal(
+    dedupeLocalTitle(" local ", "Ollama (legacy)"),
+    "Ollama (legacy)",
+  );
+  assert.equal(dedupeLocalTitle("GPU box", "LlamaRack / llama.cpp"), "GPU box");
+  assert.deepEqual(
+    sidebarModelLocation("llamarack", undefined, "", { llamarack: "Local" }),
+    { kind: "local", where: "Local", badge: "Local" },
   );
 });

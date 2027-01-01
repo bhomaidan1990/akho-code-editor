@@ -77,6 +77,21 @@ function isPrivateHost(host: string): boolean {
   );
 }
 
+export function formatEndpointDisplay(apiBase: string | undefined): string {
+  const trimmed = (apiBase ?? "").trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  try {
+    const url = new URL(trimmed);
+    return `${url.host}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function dedupeLocalTitle(title: string, providerLabel: string): string {
+  return title.trim().toLowerCase() === "local" ? providerLabel : title;
+}
+
 export function sidebarModelLocation(
   provider: string,
   apiBase: string | undefined,
@@ -103,8 +118,16 @@ export function sidebarModelLocation(
     url = new URL(apiBase || (provider === "ollama" ? ollamaUrl : ""));
   } catch {
     return LOCAL_PROVIDERS.has(provider)
-      ? { kind: "local", where: `Local · ${label}`, badge: "Local" }
-      : { kind: "cloud", where: `Cloud · ${label}`, badge: "Cloud" };
+      ? {
+          kind: "local",
+          where: label.trim().toLowerCase() === "local" ? "Local" : `Local · ${label}`,
+          badge: "Local",
+        }
+      : {
+          kind: "cloud",
+          where: label.trim().toLowerCase() === "cloud" ? "Cloud" : `Cloud · ${label}`,
+          badge: "Cloud",
+        };
   }
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
   const tunnel = providers.find((p) => p.ssh && p.apiBase === url.origin);

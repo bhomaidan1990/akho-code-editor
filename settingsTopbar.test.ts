@@ -153,3 +153,18 @@ test("Source Control rail is a narrow elegant icon only", () => {
   assert.match(css, /\.git-badge \{[\s\S]*?right: -14px;[\s\S]*?bottom: -6px;/);
   assert.match(workbench, /Source Control, \$\{count\} changes/);
 });
+
+test("overlay Escape dismisses layered find and edit before closing", () => {
+  assert.match(workbench, /window\.addEventListener\(\s*"keydown",\s*\(event\) => \{\s*if \(event\.key !== "Escape"\) return;/);
+  assert.match(workbench, /provider-add[\s\S]{0,300}resetProviderForm\(\)/);
+  assert.match(workbench, /settings-search[\s\S]{0,300}applySettingsSearch\(""\)/);
+  assert.match(workbench, /closeOverlays\(\);[\s\S]{0,80}\},\s*true,\s*\);/);
+  assert.match(workbench, /document\.addEventListener\("click"[\s\S]{0,300}file-menu/);
+});
+
+test("Settings local row dedupes Local, formats endpoint, probes status", () => {
+  assert.match(workbench, /dedupeLocalTitle\(/);
+  assert.match(workbench, /formatEndpointDisplay\(provider\.apiBase\)/);
+  assert.doesNotMatch(workbench, /\$\{provider\.apiBase \?\? host\}/);
+  assert.match(workbench, /provider\.provider === "llamarack"[\s\S]{0,400}desktop\.testProvider\(provider\.id\)/);
+});

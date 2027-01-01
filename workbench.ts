@@ -63,7 +63,11 @@ import {
   type NavigationLocation,
 } from "./navigationHistory";
 import { fileIcon, folderIcon } from "./icons";
-import { sidebarModelLocation } from "./modelLocation";
+import {
+  dedupeLocalTitle,
+  formatEndpointDisplay,
+  sidebarModelLocation,
+} from "./modelLocation";
 import {
   sshApprovalNotice,
   sshStatusDetail,
@@ -3835,14 +3839,17 @@ async function renderProviders() {
           element(
             "span",
             "provider-name",
-            provider.title &&
-              !["OpenAI", "Custom provider"].includes(provider.title)
-              ? provider.title
-              : (providerLabels[
-                  provider.apiBase && provider.provider === "openai"
-                    ? "openai-compatible"
-                    : provider.provider
-                ] ?? provider.title),
+            dedupeLocalTitle(
+              provider.title &&
+                !["OpenAI", "Custom provider"].includes(provider.title)
+                ? provider.title
+                : (providerLabels[
+                    provider.apiBase && provider.provider === "openai"
+                      ? "openai-compatible"
+                      : provider.provider
+                  ] ?? provider.title),
+              providerLabels[provider.provider] ?? provider.provider,
+            ),
           ),
           element("span", "muted", provider.models.join(", ")),
         );
@@ -3875,7 +3882,7 @@ async function renderProviders() {
           Boolean(provider.local && info.localInference?.hasKey);
         subline.textContent =
           provider.provider === "ollama" || provider.provider === "llamarack"
-            ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"} · ${effectiveHasKey ? "key configured" : "no key"}`
+            ? `${formatEndpointDisplay(provider.apiBase) || host} · ${provider.models.join(", ") || "autodetect models"}`
             : `${host} · ${provider.models.join(", ")} · ${
                 provider.hasKey
                   ? info.canStoreKeys
@@ -3888,7 +3895,7 @@ async function renderProviders() {
         // Cloud rows are not probed until Test is pressed: no fake green.
         dot.style.background = "var(--faint)";
         key.textContent =
-          provider.provider === "ollama"
+          provider.provider === "ollama" || provider.provider === "llamarack"
             ? "Checking…"
             : effectiveHasKey
               ? "Not tested"
@@ -3947,6 +3954,23 @@ async function renderProviders() {
                 ? "Offline"
                 : `Connected · ${result.models.length} model${result.models.length === 1 ? "" : "s"}`;
           });
+        } else if (provider.provider === "llamarack") {
+          void desktop
+            .testProvider(provider.id)
+            .then((result) => {
+              status.classList.toggle("off", !result.ok);
+              dot.style.background = result.ok
+                ? "var(--success)"
+                : "var(--error)";
+              key.textContent = result.detail;
+            })
+            .catch((error) => {
+              status.classList.add("off");
+              dot.style.background = "var(--error)";
+              key.textContent = String(
+                (error as Error)?.message ?? error,
+              );
+            });
         }
         subline.title = subline.textContent ?? "";
         const isPc = Boolean(ssh);
@@ -6104,11 +6128,55 @@ installProblemCapture();
   document
     .querySelectorAll<HTMLElement>(".close-overlay")
     .forEach((button) => (button.onclick = closeOverlays));
-  window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && overlays.some((o) => !o.hidden)) {
+  document.addEventListener("click", (event) => {
+    const menu = byId("file-menu");
+    if (menu.hidden) return;
+    const target = event.target as Node;
+    if (menu.contains(target) || byId("menu-file").contains(target)) return;
+    menu.hidden = true;
+    byId("menu-file").setAttribute("aria-expanded", "false");
+  });
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      const dismiss = document.querySelector<HTMLButtonElement>(
+        ".gentle-card-dismiss",
+      );
+      if (dismiss) {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss.click();
+        return;
+      }
+      const menu = byId("file-menu");
+      if (!menu.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        menu.hidden = true;
+        byId("menu-file").setAttribute("aria-expanded", "false");
+        return;
+      }
+      if (!overlays.some((o) => !o.hidden)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const edit = byId<HTMLDetailsElement>("provider-add");
+      if (!settings.hidden && edit.open) {
+        resetProviderForm();
+        edit.open = false;
+        return;
+      }
+      const search = byId<HTMLInputElement>("settings-search");
+      if (!settings.hidden && search.value) {
+        search.value = "";
+        applySettingsSearch("");
+        return;
+      }
       closeOverlays();
-      return;
-    }
+    },
+    true,
+  );
+  window.addEventListener("keydown", (event) => {
     const target = event.target as Node;
     const inEditorNavigation =
       byId("editor-pane").contains(target) ||
