@@ -270,3 +270,16 @@ test("encoded live slug displays meaningful model context replica, slug hidden",
     "Coder · 32K ctx · replica 2",
   );
 });
+
+test("local accelerator slug and Local-OpenAI title display meaningful identity", () => {
+  assert.equal(humanizeModelSlug("lfm2-5-gtx"), "LFM2.5");
+  assert.equal(modelDisplayName({ id: "lfm2-5-gtx", device: "This PC" }), "LFM2.5 · GTX");
+  assert.equal(
+    dedupeLocalTitle("Local-OpenAI", "LlamaRack / llama.cpp"),
+    "LlamaRack / llama.cpp",
+  );
+  assert.equal(
+    dedupeLocalTitle("local openai", "LlamaRack / llama.cpp"),
+    "LlamaRack / llama.cpp",
+  );
+});

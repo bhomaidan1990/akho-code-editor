@@ -267,7 +267,7 @@ test("settings maps backend custom provider models", async () => {
   const host = createHostApi();
   const info = await host.settings();
   assert.equal(info.providers.length, 1);
-  assert.equal(info.providers[0].title, "Local");
+  assert.equal(info.providers[0].title, "LlamaRack / llama.cpp");
   assert.equal(info.providers[0].provider, "llamarack");
   assert.deepEqual(info.providers[0].models, []);
   assert.equal(info.providers[0].apiBase, "http://inference:8888/v1/");
@@ -953,5 +953,247 @@ test("settings and SSH save migrate old fleet labels to encoded live slug identi
       ],
     ],
   );
+  sshConnectModels = ["remote-model"];
+});
+
+test("settings collapses legacy Local-OpenAI loopback duplicate into one This PC LlamaRack row", async () => {
+  const previousLocal = localInference;
+  localInference = {
+    provider: "llamarack",
+    apiBase: "http://inference:8888/v1/",
+    hasKey: true,
+    secretName: "LOCAL_INFERENCE_API_KEY",
+    secretRef: "${{ secrets.LOCAL_INFERENCE_API_KEY }}",
+    models: [
+      {
+        id: "lfm2-5-gtx",
+        displayName: "LFM2.5 1.2B Instruct Q4_K_M",
+        contextLength: 4096,
+        accelerator: "GTX",
+      },
+    ],
+  };
+  try {
+    responder = (msg) =>
+      msg.messageType === "config/listCustomProviderModels"
+        ? [
+            {
+              name: "Local-OpenAI",
+              model: "lfm2-5-gtx",
+              provider: "openai",
+              apiBase: "http://127.0.0.1:8888/v1",
+              hasKey: false,
+            },
+            {
+              name: "LlamaRack / llama.cpp",
+              model: "AUTODETECT",
+              provider: "llamarack",
+              apiBase: "http://inference:8888/v1/",
+              hasKey: true,
+            },
+            {
+              name: "LM Studio",
+              model: "other-model",
+              provider: "openai",
+              apiBase: "http://127.0.0.1:1234/v1",
+              hasKey: false,
+            },
+          ]
+        : undefined;
+    const host = createHostApi();
+    const info: any = await host.settings();
+    assert.equal(info.providers.length, 2);
+    assert.equal(info.providers[0].title, "LlamaRack / llama.cpp");
+    assert.equal(info.providers[0].provider, "llamarack");
+    assert.equal(info.providers[0].local, true);
+    assert.deepEqual(info.providers[0].models, []);
+    assert.equal(
+      info.providers[0].modelInfo.displayName,
+      "LFM2.5 1.2B Instruct Q4_K_M",
+    );
+    assert.equal(info.providers[0].modelInfo.contextLength, 4096);
+    assert.equal(info.providers[1].title, "LM Studio");
+    assert.equal(info.duplicateLocalProviderIds.length, 1);
+    assert.equal(
+      JSON.parse(info.duplicateLocalProviderIds[0]).name,
+      "Local-OpenAI",
+    );
+    assert.ok(
+      !JSON.stringify(info.providers).includes("Local-OpenAI"),
+    );
+  } finally {
+    localInference = previousLocal;
+  }
+});
+
+test("saveProvider local migrates legacy Local-OpenAI and removes duplicate beside canonical", async () => {
+  const legacy = {
+    name: "Local-OpenAI",
+    model: "lfm2-5-gtx",
+    provider: "openai",
+    apiBase: "http://127.0.0.1:8888/v1",
+    hasKey: false,
+  };
+  const canonical = {
+    name: "LlamaRack / llama.cpp",
+    model: "AUTODETECT",
+    provider: "llamarack",
+    apiBase: "http://inference:8888/v1/",
+    hasKey: true,
+  };
+  let existing: any[] = [legacy];
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? existing
+      : msg.messageType === "config/testCustomProvider"
+        ? { ok: true, models: ["lfm2-5-gtx"] }
+        : msg.messageType === "config/updateCustomProviderModel"
+          ? { updated: true }
+          : msg.messageType === "config/removeCustomProviderModel"
+            ? { removed: true }
+            : msg.messageType === "config/addCustomProviderModel"
+              ? { added: true }
+              : undefined;
+  const host = createHostApi();
+  sent.length = 0;
+  await host.saveProvider({
+    provider: "llamarack",
+    title: "Local-OpenAI",
+    models: [],
+    apiBase: "",
+  });
+  assert.ok(!sent.some((m) => m.messageType === "config/addCustomProviderModel"));
+  let update = sent.find(
+    (m) => m.messageType === "config/updateCustomProviderModel",
+  );
+  assert.equal(update.data.original.name, "Local-OpenAI");
+  assert.equal(update.data.name, "LlamaRack / llama.cpp");
+  assert.equal(update.data.provider, "llamarack");
+  assert.equal(update.data.apiBase, "http://inference:8888/v1");
+
+  existing = [legacy, canonical];
+  sent.length = 0;
+  await host.saveProvider({
+    provider: "llamarack",
+    title: "LlamaRack / llama.cpp",
+    models: [],
+    apiBase: "",
+  });
+  assert.ok(!sent.some((m) => m.messageType === "config/addCustomProviderModel"));
+  update = sent.find(
+    (m) => m.messageType === "config/updateCustomProviderModel",
+  );
+  assert.equal(update.data.original.name, "LlamaRack / llama.cpp");
+  const remove = sent.find(
+    (m) => m.messageType === "config/removeCustomProviderModel",
+  );
+  assert.equal(remove.data.name, "Local-OpenAI");
+});
+
+test("settings presents lone legacy loopback as local and testProvider probes backend endpoint", async () => {
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "Local-OpenAI",
+            model: "lfm2-5-gtx",
+            provider: "openai",
+            apiBase: "http://127.0.0.1:8888/v1",
+            hasKey: false,
+          },
+        ]
+      : msg.messageType === "config/testCustomProvider"
+        ? { ok: true, models: ["lfm2-5-gtx"] }
+        : undefined;
+  const host = createHostApi();
+  const info: any = await host.settings();
+  assert.equal(info.providers.length, 1);
+  assert.equal(info.providers[0].title, "LlamaRack / llama.cpp");
+  assert.equal(info.providers[0].provider, "llamarack");
+  assert.equal(info.providers[0].local, true);
+  assert.deepEqual(info.providers[0].models, ["lfm2-5-gtx"]);
+  const result = await host.testProvider(info.providers[0].id);
+  assert.equal(result.ok, true);
+  const probe = sent.find((m) => m.messageType === "config/testCustomProvider");
+  assert.equal(probe.data.apiBase, "http://inference:8888/v1");
+  assert.equal(probe.data.provider, "llamarack");
+  assert.equal(probe.data.secretRef, "${{ secrets.LOCAL_INFERENCE_API_KEY }}");
+});
+
+test("saveProvider SSH probes empty connect models, migrates replicas across tunnel port, removes stale", async () => {
+  const slug1 = "lfm2-5-1-2b-instruct-q4-k-m-ctx32768-p1-cuda0-r1";
+  const slug2 = "lfm2-5-1-2b-instruct-q4-k-m-ctx32768-p1-cuda0-r2";
+  sent.length = 0;
+  sshConnectModels = [];
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "fleet-a (gpu-box)",
+            model: "fleet-a",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:19000/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+          },
+          {
+            name: "old-model (gpu-box)",
+            model: "old-model",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:19000/v1/",
+            hasKey: false,
+            origin: "ssh",
+            originName: "gpu-box",
+          },
+        ]
+      : msg.messageType === "config/testCustomProvider"
+        ? { ok: true, models: [slug1, slug2] }
+        : msg.messageType === "config/updateCustomProviderModel" ||
+            msg.messageType === "config/addCustomProviderModel" ||
+            msg.messageType === "config/removeCustomProviderModel"
+          ? { added: true, updated: true, removed: true }
+          : undefined;
+  const host = createHostApi();
+  const result = await host.saveProvider({
+    title: "gpu-box",
+    ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
+  });
+  assert.match(result.warning, /SSH tunnel connected, 2 models/);
+  const probe = sent.find((m) => m.messageType === "config/testCustomProvider");
+  assert.equal(probe.data.apiBase, "http://127.0.0.1:18250/v1/");
+  assert.equal(probe.data.provider, "llamarack");
+  const writes = sent.filter(
+    (m) =>
+      m.messageType === "config/updateCustomProviderModel" ||
+      m.messageType === "config/addCustomProviderModel",
+  );
+  assert.deepEqual(
+    writes.map((m) => [m.data.model, m.data.name, m.data.apiBase]),
+    [
+      [slug1, "LFM2.5 1.2B Instruct Q4_K_M · 32K ctx · replica 1", "http://127.0.0.1:18250/v1/"],
+      [slug2, "LFM2.5 1.2B Instruct Q4_K_M · 32K ctx · replica 2", "http://127.0.0.1:18250/v1/"],
+    ],
+  );
+  const remove = sent.find(
+    (m) => m.messageType === "config/removeCustomProviderModel",
+  );
+  assert.equal(remove.data.model, "old-model");
+  assert.ok(!JSON.stringify(writes.map((m) => m.data.name)).includes("fleet-"));
+
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? []
+      : msg.messageType === "config/testCustomProvider"
+        ? { ok: true, models: [] }
+        : undefined;
+  const empty = await host.saveProvider({
+    title: "gpu-box",
+    ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
+  });
+  assert.match(empty.warning, /no models/i);
+  assert.ok(!empty.warning.startsWith("SSH tunnel connected"));
   sshConnectModels = ["remote-model"];
 });

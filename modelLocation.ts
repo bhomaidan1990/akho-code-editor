@@ -90,7 +90,7 @@ export function formatEndpointDisplay(apiBase: string | undefined): string {
 
 export function dedupeLocalTitle(title: string, providerLabel: string): string {
   const clean = cleanLabel(title);
-  return !clean || clean.toLowerCase() === "local" ? providerLabel : clean;
+  return !clean || /^local(?:[- ]openai)?$/i.test(clean) ? providerLabel : clean;
 }
 
 export function sidebarModelLocation(
@@ -196,20 +196,31 @@ function parseEncodedModelSlug(
   if (!/^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(slug)) return undefined;
   const tokens = slug.split(/[-_]/);
   const hasContext = tokens.some((token) => /^ctx\d+$/i.test(token));
-  const hasAccelerator = tokens.some((token) =>
-    /^(cuda|gpu)\d+$/i.test(token),
+  const hasAccelerator = tokens.some(
+    (token, index) =>
+      index > 0 &&
+      /^(cuda|gpu|gtx|rtx|cpu|metal|vulkan|rocm)\d*$/i.test(token) &&
+      (index >= tokens.length - 2 ||
+        /^(ctx\d+|p\d+|r\d+)$/i.test(tokens[index + 1] ?? "")),
   );
   if (!hasContext && !hasAccelerator) return undefined;
   const parsed: EncodedModelSlug = { name: "" };
   const nameTokens: string[] = [];
   tokens.forEach((token, index) => {
     const context = token.match(/^ctx(\d+)$/i);
-    const accelerator = token.match(/^(cuda|gpu)(\d+)$/i);
+    const accelerator =
+      index > 0 &&
+      (index >= tokens.length - 2 ||
+        /^(ctx\d+|p\d+|r\d+)$/i.test(tokens[index + 1] ?? ""))
+        ? token.match(/^(cuda|gpu|gtx|rtx|cpu|metal|vulkan|rocm)(\d*)$/i)
+        : null;
     const parallel = token.match(/^p(\d+)$/i);
     const replica = token.match(/^r(\d+)$/i);
     if (context) parsed.contextLength = Number(context[1]);
     else if (accelerator)
-      parsed.accelerator = `${accelerator[1].toUpperCase()} ${accelerator[2]}`;
+      parsed.accelerator = accelerator[2]
+        ? `${accelerator[1].toUpperCase()} ${accelerator[2]}`
+        : accelerator[1].toUpperCase();
     else if (parallel && index > 0) parsed.parallel = Number(parallel[1]);
     else if (replica && index === tokens.length - 1)
       parsed.replica = Number(replica[1]);
@@ -232,7 +243,7 @@ function parseEncodedModelSlug(
       continue;
     }
     const version = token.match(/^([a-z]+)(\d+)$/i);
-    if (version && /^\d+$/.test(next) && after) {
+    if (version && /^\d+$/.test(next)) {
       words.push(`${titleToken(token)}.${next}`);
       i++;
       continue;
@@ -316,7 +327,10 @@ export function modelDisplayName(identity: ModelIdentity): string {
     return [
       parsed.name,
       contextLabel(identity.contextLength ?? parsed.contextLength),
-      replicaLabel(identity.replica ?? parsed.replica),
+      replicaLabel(identity.replica ?? parsed.replica) ||
+        (identity.contextLength ?? parsed.contextLength
+          ? ""
+          : (identity.accelerator ?? parsed.accelerator ?? "")),
     ]
       .filter(Boolean)
       .join(" · ");

@@ -229,6 +229,7 @@ export interface SettingsInfo {
   configPath: string;
   canStoreKeys: boolean;
   providers: ProviderInfo[];
+  duplicateLocalProviderIds?: string[];
 }
 
 export interface ChatModel {
@@ -676,6 +677,74 @@ export function createHostApi(): HostApi {
     );
   }
 
+  function isLoopbackApiBase(apiBase?: string): boolean {
+    try {
+      const host = new URL(apiBase || "").hostname.toLowerCase();
+      return (
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.startsWith("127.") ||
+        host === "::1" ||
+        host === "[::1]" ||
+        host === "host.docker.internal" ||
+        host === "host.containers.internal"
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function genericLocalTitle(name?: string): boolean {
+    return /^(local|local[- ]openai|openai-compatible|openai|custom provider|llamarack(?: \/ llama\.cpp)?|llama\.cpp)$/i.test(
+      (name ?? "").trim(),
+    );
+  }
+
+  function localProviderLabel(local: LocalInferenceInfo): string {
+    return local.provider === "llamarack"
+      ? "LlamaRack / llama.cpp"
+      : local.provider;
+  }
+
+  function isCanonicalLocal(
+    entry: CustomProviderModel,
+    local: LocalInferenceInfo,
+  ): boolean {
+    return (
+      entry.origin !== "ssh" &&
+      String(entry.provider ?? "").toLowerCase() === local.provider &&
+      Boolean(entry.apiBase) &&
+      v1Base(entry.apiBase) === local.apiBase
+    );
+  }
+
+  function isLegacyLocal(
+    entry: CustomProviderModel,
+    local: LocalInferenceInfo,
+  ): boolean {
+    const provider = String(entry.provider ?? "").toLowerCase();
+    if (entry.origin === "ssh" || provider === "ollama") return false;
+    if (isCanonicalLocal(entry, local)) return false;
+    if (entry.apiBase && v1Base(entry.apiBase) === local.apiBase) return true;
+    if (!isLoopbackApiBase(entry.apiBase)) return false;
+    const modelMatches =
+      entry.model === "AUTODETECT" ||
+      Boolean(local.models?.includes(entry.model));
+    const localProvider = [
+      "",
+      "llamarack",
+      "llama.cpp",
+      "openai",
+      "openai-compatible",
+      "local-openai",
+    ].includes(provider);
+    return (
+      (isOldLocalDefault(entry.apiBase) &&
+        (modelMatches || genericLocalTitle(entry.name) || localProvider)) ||
+      (modelMatches && genericLocalTitle(entry.name) && localProvider)
+    );
+  }
+
   async function api(
     path: string,
     init: RequestInit = {},
@@ -890,77 +959,110 @@ export function createHostApi(): HostApi {
       "chat-frame",
     ) as HTMLIFrameElement | null;
     if (!frame) return;
+    const list = async () => {
+      const hosts = await host.sshHosts();
+      const seen = new Set<string>();
+      return hosts
+        .filter((entry: any) => {
+          const key = String(entry.host ?? "").toLowerCase();
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .map((entry: any) => {
+          const label =
+            entry.displayName ??
+            entry.label ??
+            modelDisplayName({ id: entry.host, title: entry.host });
+          const modelIds = entry.connected ? [...entry.models] : [];
+          return {
+            id: entry.host,
+            label,
+            detail: entry.connected
+              ? `Connected · ${modelIds.length} models`
+              : entry.error || "Disconnected · 0 models",
+            state: entry.connected
+              ? "connected"
+              : entry.state === "offline"
+                ? "offline"
+                : entry.state
+                  ? "failed"
+                  : "disconnected",
+            connected: Boolean(entry.connected),
+            provider: entry.provider ?? "llamarack",
+            source: entry.source,
+            approvalUrl: entry.approvalUrl,
+            modelIds,
+            models: modelDisplayNames(
+              modelIds.map((name: string) => ({
+                ...entry.modelInfo?.[name],
+                id: name,
+                device: label,
+              })),
+            ),
+          };
+        });
+    };
+    const setConnected = async (id: string, connected: boolean) => {
+      const hosts = await host.sshHosts();
+      const wanted = String(id ?? "").trim().toLowerCase();
+      const machine = hosts.find((entry: any) =>
+        [entry.host, entry.id, entry.displayName, entry.label].some(
+          (value) =>
+            value && String(value).trim().toLowerCase() === wanted,
+        ),
+      );
+      if (!machine) throw new Error(`unknown SSH device ${id}`);
+      if (connected) {
+        const result = await host.saveProvider({
+          title: machine.displayName ?? machine.host,
+          ssh: {
+            mode: "managed",
+            host: machine.host,
+            user: machine.user,
+            sshPort: machine.sshPort,
+            provider: machine.provider ?? "llamarack",
+            remotePort: machine.remotePort ?? 8888,
+            autoConnect: false,
+          },
+        });
+        if (
+          result.warning &&
+          !result.warning.startsWith("SSH tunnel connected")
+        ) {
+          throw new Error(result.warning);
+        }
+      } else {
+        await host.connectSsh(machine.host, true, {
+          user: machine.user,
+          sshPort: machine.sshPort,
+          provider: machine.provider,
+          remotePort: machine.remotePort,
+        });
+        const info = await host.settings();
+        for (const provider of info.providers) {
+          if (
+            provider.origin === "ssh" &&
+            provider.originName === machine.host
+          ) {
+            await host.removeProvider(provider.id);
+          }
+        }
+      }
+      return list();
+    };
     const install = () => {
       try {
         (frame.contentWindow as any).desktopSshMachines = {
-          async list() {
-            const hosts = await host.sshHosts();
-            return hosts
-              .filter((entry: any) => entry.source === "saved")
-              .map((entry: any) => ({
-                id: entry.host,
-                label:
-                  entry.displayName ??
-                  modelDisplayName({ id: entry.host, title: entry.host }),
-                detail: entry.connected
-                  ? `Connected · ${entry.models.length} models`
-                  : entry.error || "Disconnected · 0 models",
-                state: entry.connected
-                  ? "connected"
-                  : entry.state === "offline"
-                    ? "offline"
-                    : entry.state
-                      ? "failed"
-                      : "disconnected",
-                approvalUrl: entry.approvalUrl,
-              }));
-          },
-          async setConnected(id: string, connected: boolean) {
-            const hosts = await host.sshHosts();
-            const machine = hosts.find((entry: any) => entry.host === id);
-            if (!machine) throw new Error(`unknown SSH device ${id}`);
-            if (connected) {
-              const result = await host.saveProvider({
-                title: machine.host,
-                ssh: {
-                  mode: "managed",
-                  host: machine.host,
-                  user: machine.user,
-                  sshPort: machine.sshPort,
-                  provider: machine.provider ?? "llamarack",
-                  remotePort: machine.remotePort ?? 8888,
-                  autoConnect: false,
-                },
-              });
-              if (
-                result.warning &&
-                !result.warning.startsWith("SSH tunnel connected")
-              ) {
-                throw new Error(result.warning);
-              }
-            } else {
-              await host.connectSsh(machine.host, true, {
-                user: machine.user,
-                sshPort: machine.sshPort,
-                provider: machine.provider,
-                remotePort: machine.remotePort,
-              });
-              const info = await host.settings();
-              for (const provider of info.providers) {
-                if (
-                  provider.origin === "ssh" &&
-                  provider.originName === machine.host
-                ) {
-                  await host.removeProvider(provider.id);
-                }
-              }
-            }
-            return this.list();
-          },
+          list,
+          setConnected,
         };
       } catch {}
     };
-    frame.addEventListener("load", install);
+    if (!frame.dataset.sshBridge) {
+      frame.dataset.sshBridge = "1";
+      frame.addEventListener("load", install);
+    }
     install();
   }
 
@@ -1354,8 +1456,29 @@ export function createHostApi(): HostApi {
           requestEnvelope("config/listCustomProviderModels", undefined),
           localInference(),
         ]);
-      const legacy = (entries ?? []).find(
-        (entry) => entry.provider === "ollama",
+      const all = entries ?? [];
+      const legacy = all.find((entry) => entry.provider === "ollama");
+      const canonical = local
+        ? all.filter((entry) => isCanonicalLocal(entry, local))
+        : [];
+      const legacyLocal = local
+        ? all.filter((entry) => isLegacyLocal(entry, local))
+        : [];
+      const localCandidates = [...canonical, ...legacyLocal];
+      const keepLocal =
+        canonical.find((entry) => entry.model === "AUTODETECT") ??
+        canonical.find((entry) => local?.models?.includes(entry.model)) ??
+        canonical[0] ??
+        legacyLocal.find((entry) => local?.models?.includes(entry.model)) ??
+        legacyLocal[0];
+      const duplicateLocal = localCandidates.filter(
+        (entry) =>
+          entry !== keepLocal &&
+          keepLocal &&
+          (entry.model === keepLocal.model ||
+            entry.model === "AUTODETECT" ||
+            keepLocal.model === "AUTODETECT" ||
+            (canonical.length > 0 && legacyLocal.includes(entry))),
       );
       return {
         ollamaUrl:
@@ -1364,53 +1487,92 @@ export function createHostApi(): HostApi {
         ...(local ? { localInference: local } : {}),
         configPath: "akho-backend server-side config",
         canStoreKeys: true,
-        providers: (entries ?? []).map((entry) => {
-          const isLocal = Boolean(
-            local && entry.apiBase && v1Base(entry.apiBase) === local.apiBase,
-          );
-          const identity = normalizeModelIdentity(entry, {
-            id: entry.model,
-            device:
-              entry.originName ?? endpointDevice(entry.apiBase, isLocal),
-            apiBase: entry.apiBase,
-          });
-          if (!identity.contextLength)
-            identity.contextLength =
-              entry.modelOverrides?.[entry.model]?.contextLength;
-          if (!identity.contextLength) delete identity.contextLength;
-          const legacyLabel =
-            isPlaceholderModelAlias(entry.name) ||
-            /\bfleet[-_ ]?[a-z0-9]+\b/i.test(entry.name) ||
-            isPlaceholderModelAlias(entry.model) ||
-            Boolean(humanizeModelSlug(entry.name)) ||
-            Boolean(humanizeModelSlug(entry.model));
-          const detailed =
-            identity.displayName ||
-            identity.contextLength ||
-            identity.slot !== undefined ||
-            identity.replica !== undefined ||
-            legacyLabel;
-          return {
-            id: providerId(entry),
-            provider: entry.provider ?? "openai",
-            title: legacyLabel
-              ? modelDisplayName({
-                  ...identity,
-                  apiBase:
-                    entry.origin === "ssh" ? undefined : identity.apiBase,
-                })
-              : entry.name,
-            models: entry.model === "AUTODETECT" ? [] : [entry.model],
-            modelOverrides: entry.modelOverrides,
-            apiBase: entry.apiBase,
-            hasKey:
-              Boolean(entry.hasKey) || (isLocal && Boolean(local?.hasKey)),
-            local: isLocal,
-            origin: entry.origin,
-            originName: entry.originName,
-            ...(detailed ? { modelInfo: identity } : {}),
-          };
-        }),
+        ...(duplicateLocal.length
+          ? {
+              duplicateLocalProviderIds: duplicateLocal.map((entry) =>
+                providerId(entry),
+              ),
+            }
+          : {}),
+        providers: all
+          .filter((entry) => !duplicateLocal.includes(entry))
+          .map((entry) => {
+            const isLocal = Boolean(local && entry === keepLocal);
+            const localModelId = isLocal
+              ? entry.model === "AUTODETECT"
+                ? local?.models?.[0]
+                : entry.model
+              : undefined;
+            const localInfo = localModelId
+              ? local?.modelInfo?.[localModelId]
+              : undefined;
+            const identity = normalizeModelIdentity(entry, {
+              id: entry.model,
+              device:
+                entry.originName ?? endpointDevice(entry.apiBase, isLocal),
+              apiBase:
+                isLocal && local && !isCanonicalLocal(entry, local)
+                  ? local.apiBase
+                  : entry.apiBase,
+            });
+            if (isLocal && localInfo) {
+              identity.id = localModelId ?? identity.id;
+              identity.displayName ??= localInfo.displayName;
+              identity.contextLength ??= localInfo.contextLength;
+              identity.slot ??= localInfo.slot;
+              identity.replica ??= localInfo.replica;
+              identity.parallel ??= localInfo.parallel;
+              identity.accelerator ??= localInfo.accelerator;
+              identity.device = "This PC";
+            }
+            if (!identity.contextLength)
+              identity.contextLength =
+                entry.modelOverrides?.[entry.model]?.contextLength;
+            if (!identity.contextLength) delete identity.contextLength;
+            const legacyLabel =
+              isPlaceholderModelAlias(entry.name) ||
+              /\bfleet[-_ ]?[a-z0-9]+\b/i.test(entry.name) ||
+              isPlaceholderModelAlias(entry.model) ||
+              Boolean(humanizeModelSlug(entry.name)) ||
+              Boolean(humanizeModelSlug(entry.model));
+            const detailed =
+              identity.displayName ||
+              identity.contextLength ||
+              identity.slot !== undefined ||
+              identity.replica !== undefined ||
+              identity.accelerator ||
+              legacyLabel;
+            return {
+              id: providerId(entry),
+              provider: isLocal
+                ? local!.provider
+                : (entry.provider ?? "openai"),
+              title:
+                isLocal && genericLocalTitle(entry.name)
+                  ? localProviderLabel(local!)
+                  : legacyLabel
+                    ? modelDisplayName({
+                        ...identity,
+                        apiBase:
+                          entry.origin === "ssh"
+                            ? undefined
+                            : identity.apiBase,
+                      })
+                    : entry.name,
+              models: entry.model === "AUTODETECT" ? [] : [entry.model],
+              modelOverrides: entry.modelOverrides,
+              apiBase:
+                isLocal && !isCanonicalLocal(entry, local!)
+                  ? local!.apiBase
+                  : entry.apiBase,
+              hasKey:
+                Boolean(entry.hasKey) || (isLocal && Boolean(local?.hasKey)),
+              local: isLocal,
+              origin: entry.origin,
+              originName: entry.originName,
+              ...(detailed ? { modelInfo: identity } : {}),
+            };
+          }),
       };
     },
     async toggleTheme() {
@@ -1483,9 +1645,26 @@ export function createHostApi(): HostApi {
             "config/listCustomProviderModels",
             undefined,
           ).catch(() => [])) ?? [];
-        const discovered = normalizeModels(result.models, {
+        let discovered = normalizeModels(result.models, {
           device: deviceLabel,
         });
+        if (!discovered.models.length) {
+          const probe = await requestEnvelope("config/testCustomProvider", {
+            apiBase,
+            provider: resultProvider,
+          }).catch(() => null);
+          if (probe?.ok)
+            discovered = normalizeModels(probe.models, {
+              device: deviceLabel,
+            });
+        }
+        if (!discovered.models.length) {
+          return {
+            hasKey: false,
+            persisted: true,
+            warning: `SSH connected to ${deviceLabel} but no models were discovered from the model server. Check the remote model server, then click Connect again.`,
+          };
+        }
         const names = modelDisplayNames(discovered.identities);
         const claimed = new Set<CustomProviderModel>();
         for (const [index, identity] of discovered.identities.entries()) {
@@ -1494,16 +1673,20 @@ export function createHostApi(): HostApi {
           const sameEndpoint = (entry: CustomProviderModel) =>
             entry.apiBase.replace(/\/?$/, "/") ===
             apiBase.replace(/\/?$/, "/");
+          const sameHost = (entry: CustomProviderModel) =>
+            entry.originName === hostName ||
+            (entry.origin === "ssh" && sameEndpoint(entry));
           const prior =
             existing.find(
               (entry) =>
-                !claimed.has(entry) && entry.model === model && sameEndpoint(entry),
+                !claimed.has(entry) &&
+                entry.model === model &&
+                (sameEndpoint(entry) || sameHost(entry)),
             ) ??
             existing.find(
               (entry) =>
                 !claimed.has(entry) &&
-                sameEndpoint(entry) &&
-                (entry.originName === hostName || entry.origin === "ssh") &&
+                sameHost(entry) &&
                 (isPlaceholderModelAlias(entry.model) ||
                   isPlaceholderModelAlias(entry.name) ||
                   /\bfleet[-_ ]?[a-z0-9]+\b/i.test(entry.name)),
@@ -1512,6 +1695,10 @@ export function createHostApi(): HostApi {
           const legacyPrior =
             prior &&
             (prior.model !== model ||
+              prior.name !== name ||
+              prior.provider !== resultProvider ||
+              prior.originName !== hostName ||
+              !sameEndpoint(prior) ||
               isPlaceholderModelAlias(prior.name) ||
               /\bfleet[-_ ]?[a-z0-9]+\b/i.test(prior.name) ||
               Boolean(humanizeModelSlug(prior.name)));
@@ -1550,24 +1737,58 @@ export function createHostApi(): HostApi {
             );
           }
         }
+        for (const entry of existing) {
+          if (claimed.has(entry)) continue;
+          const staleSsh =
+            entry.origin === "ssh" &&
+            (entry.originName === hostName ||
+              entry.apiBase.replace(/\/?$/, "/") ===
+                apiBase.replace(/\/?$/, "/"));
+          if (!staleSsh) continue;
+          const removed = await requestEnvelope(
+            "config/removeCustomProviderModel",
+            {
+              name: entry.name,
+              model: entry.model,
+              apiBase: entry.apiBase,
+            },
+          );
+          if (removed?.error) throw new Error(removed.error);
+        }
         return {
           hasKey: false,
           persisted: true,
           warning: `SSH tunnel connected, ${discovered.models.length} models discovered live from ${deviceLabel}.`,
         };
       }
-      const provider = String(input?.provider ?? "openai").toLowerCase();
+      let provider = String(input?.provider ?? "openai").toLowerCase();
       let models = normalizeModels(input?.models ?? []).models;
-      const discover =
-        !models.length && (provider === "llamarack" || provider === "ollama");
-      if (discover) models = ["AUTODETECT"];
       let apiBase = String(input?.apiBase ?? "")
         .trim()
         .replace(/\/+$/, "");
-      const local =
+      let local =
         provider === "llamarack"
           ? await localInference(!apiBase || isOldLocalDefault(apiBase))
           : undefined;
+      if (
+        ["openai", "openai-compatible", "local-openai"].includes(provider) &&
+        isOldLocalDefault(apiBase)
+      ) {
+        const candidate = await localInference(true);
+        const title = String(input?.title ?? "").trim();
+        if (
+          candidate &&
+          (genericLocalTitle(title) ||
+            models.some((model) => candidate.models?.includes(model)))
+        ) {
+          provider = candidate.provider;
+          local = candidate;
+          apiBase = "";
+        }
+      }
+      const discover =
+        !models.length && (provider === "llamarack" || provider === "ollama");
+      if (discover) models = ["AUTODETECT"];
       if (
         provider === "llamarack" &&
         (!apiBase || isOldLocalDefault(apiBase))
@@ -1601,7 +1822,7 @@ export function createHostApi(): HostApi {
       const effectiveLocal =
         local && apiBase === local.apiBase ? local : undefined;
       const rawName = String(input?.title ?? "Custom provider").trim();
-      const name =
+      const named =
         isPlaceholderModelAlias(rawName) ||
         /\bfleet[-_ ]?[a-z0-9]+\b/i.test(rawName) ||
         models.some(isPlaceholderModelAlias)
@@ -1615,18 +1836,39 @@ export function createHostApi(): HostApi {
               apiBase,
             })
           : rawName;
+      const name =
+        effectiveLocal && genericLocalTitle(named)
+          ? localProviderLabel(effectiveLocal)
+          : named;
       let original = input?.id ? parseProviderId(input.id) : undefined;
-      if (!original && provider === "llamarack" && effectiveLocal) {
+      let duplicateLocalEntries: CustomProviderModel[] = [];
+      if (provider === "llamarack" && effectiveLocal) {
         const existing: CustomProviderModel[] =
           (await requestEnvelope(
             "config/listCustomProviderModels",
             undefined,
           ).catch(() => [])) ?? [];
-        original = (Array.isArray(existing) ? existing : []).find(
+        const candidates = (Array.isArray(existing) ? existing : []).filter(
           (entry) =>
-            entry.provider === "llamarack" &&
-            (isOldLocalDefault(entry.apiBase) ||
-              v1Base(entry.apiBase) === apiBase),
+            isCanonicalLocal(entry, effectiveLocal) ||
+            isLegacyLocal(entry, effectiveLocal),
+        );
+        if (!original) {
+          original =
+            candidates.find((entry) =>
+              isCanonicalLocal(entry, effectiveLocal),
+            ) ?? candidates[0];
+        }
+        duplicateLocalEntries = candidates.filter(
+          (entry) =>
+            (!original ||
+              entry.name !== original.name ||
+              entry.model !== original.model ||
+              entry.apiBase !== original.apiBase) &&
+            (models[0] === "AUTODETECT" ||
+              entry.model === models[0] ||
+              entry.model === "AUTODETECT" ||
+              isLegacyLocal(entry, effectiveLocal)),
         );
       }
       let secretName: string | undefined;
@@ -1710,6 +1952,17 @@ export function createHostApi(): HostApi {
           throw new Error(result.error ?? "backend refused the provider");
         }
       }
+      for (const entry of duplicateLocalEntries) {
+        const removed = await requestEnvelope(
+          "config/removeCustomProviderModel",
+          {
+            name: entry.name,
+            model: entry.model,
+            apiBase: entry.apiBase,
+          },
+        );
+        if (removed?.error) throw new Error(removed.error);
+      }
       return {
         hasKey: Boolean(secretName || effectiveLocal?.hasKey),
         persisted: true,
@@ -1734,10 +1987,13 @@ export function createHostApi(): HostApi {
       const entry = parseProviderId(id);
       const local = await localInference();
       const isLocal = Boolean(
-        local && entry.apiBase && v1Base(entry.apiBase) === local.apiBase,
+        local &&
+          entry.apiBase &&
+          (v1Base(entry.apiBase) === local.apiBase ||
+            isLegacyLocal(entry as CustomProviderModel, local)),
       );
       const result = await requestEnvelope("config/testCustomProvider", {
-        apiBase: entry.apiBase,
+        apiBase: isLocal && local ? local.apiBase : entry.apiBase,
         ...(isLocal && local
           ? {
               provider: local.provider,

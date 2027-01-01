@@ -2409,12 +2409,15 @@ function providerModelIdentity(
 ): ModelIdentity {
   const info = provider.modelInfo;
   const title = cleanEntryTitle(provider.title, provider.originName);
-  const generic = [
-    "Local",
-    "Custom provider",
-    "OpenAI",
-    providerLabels[provider.provider],
-  ].includes(title);
+  const generic =
+    [
+      "Local",
+      "Local-OpenAI",
+      "local openai",
+      "Custom provider",
+      "OpenAI",
+      providerLabels[provider.provider],
+    ].includes(title) || /^local(?:[- ]openai)?$/i.test(title);
   return {
     ...info,
     id: model,
@@ -2446,7 +2449,11 @@ function chatModelIdentity(model: ChatModel): ModelIdentity {
     ...model.modelInfo,
     id: model.modelInfo?.id ?? model.key ?? model.title,
     displayName: model.displayName ?? model.modelInfo?.displayName,
-    title: cleanEntryTitle(model.title, device).replace(/ \([^)]*\)$/, ""),
+    title: /^local(?:[- ]openai)?$/i.test(
+      cleanEntryTitle(model.title, device),
+    )
+      ? undefined
+      : cleanEntryTitle(model.title, device).replace(/ \([^)]*\)$/, ""),
     device,
     providerLabel: providerLabels[model.provider] ?? model.provider,
     contextLength: model.contextLength ?? model.modelInfo?.contextLength,
@@ -3809,8 +3816,16 @@ function startEditProvider(provider: ProviderInfo) {
   byId("provider-add").scrollIntoView({ block: "nearest" });
 }
 
-async function renderProviders() {
+async function renderProviders(duplicateCleanupDone = false) {
   const info = await desktop.settings();
+  if (!duplicateCleanupDone && info.duplicateLocalProviderIds?.length) {
+    let removed = false;
+    for (const id of info.duplicateLocalProviderIds) {
+      const result = await desktop.removeProvider(id).catch(() => null);
+      removed = removed || Boolean(result?.removed);
+    }
+    if (removed) return renderProviders(true);
+  }
   const sshHosts = await desktop.sshHosts().catch(() => null);
   if (sshHosts) {
     const stale = info.providers.filter((provider) => {
@@ -3828,14 +3843,23 @@ async function renderProviders() {
             other.models.length &&
             !other.models.some(isPlaceholderModelAlias),
         );
+      const endpointMatches = (host: (typeof sshHosts)[number]) =>
+        [host.inferenceUrl, host.ollamaUrl].some(
+          (url) =>
+            url &&
+            (url.replace(/\/+$/, "") ===
+              provider.apiBase?.replace(/\/+$/, "") ||
+              url.replace(/\/+$/, "") ===
+                provider.apiBase?.replace(/\/v1\/?$/, "")),
+        );
       return (
         replaced ||
         (provider.origin === "ssh" &&
           !sshHosts.some(
             (host) =>
               host.connected &&
-              (host.host === provider.originName ||
-                host.ollamaUrl === provider.apiBase?.replace(/\/v1$/, "")),
+              (host.host === provider.originName || endpointMatches(host)) &&
+              (!host.inferenceUrl && !host.ollamaUrl || endpointMatches(host)),
           ))
       );
     });
@@ -3914,7 +3938,7 @@ async function renderProviders() {
             for (const model of models) await desktop.removeProvider(model.id);
           }
           if (result.connected) {
-            await desktop.saveProvider({
+            const saved = await desktop.saveProvider({
               title: deviceLabel,
               ssh: {
                 mode: "managed",
@@ -3926,6 +3950,17 @@ async function renderProviders() {
                 autoConnect: false,
               },
             });
+            if (
+              saved.warning &&
+              !saved.warning.startsWith("SSH tunnel connected")
+            ) {
+              const subline = text.querySelector(".server-subline");
+              if (subline)
+                subline.textContent = scrubPlaceholderAliases(saved.warning);
+              toggle.disabled = false;
+              toggle.textContent = connected ? "Disconnect" : "Connect";
+              return;
+            }
           }
         }
       } catch (error) {
@@ -3970,7 +4005,21 @@ async function renderProviders() {
       .filter((provider) => provider.origin !== "ssh")
       .flatMap((provider) => {
         const { ssh, sshStatus } = provider;
-        const displayModels = providerModelNames(provider);
+        const ownModels = providerModelNames(provider);
+        const displayModels = ownModels.length
+          ? ownModels
+          : provider.local && info.localInference?.models?.length
+            ? modelDisplayNames(
+                info.localInference.models.map((model) => ({
+                  ...info.localInference?.modelInfo?.[model],
+                  id: model,
+                  device: "This PC",
+                  providerLabel:
+                    providerLabels[info.localInference?.provider ?? ""] ??
+                    info.localInference?.provider,
+                })),
+              )
+            : ownModels;
         const row = element("div", ssh ? "provider ssh-server" : "provider");
         const text = element("div", "provider-text");
         text.append(
@@ -4233,7 +4282,7 @@ async function renderProviders() {
                   return;
                 }
                 if (result.connected && (result.inferenceUrl || result.ollamaUrl)) {
-                  await desktop.saveProvider({
+                  const saved = await desktop.saveProvider({
                     title: hostLabel,
                     ssh: {
                       mode: "managed",
@@ -4245,6 +4294,15 @@ async function renderProviders() {
                       autoConnect: false,
                     },
                   });
+                  if (
+                    saved.warning &&
+                    !saved.warning.startsWith("SSH tunnel connected")
+                  ) {
+                    label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(saved.warning)}`;
+                    toggle.disabled = false;
+                    toggle.textContent = "Connect";
+                    return;
+                  }
                 }
               } catch (error) {
                 label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(String((error as Error)?.message ?? error))}`;

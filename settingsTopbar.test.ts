@@ -48,11 +48,15 @@ test("disconnected SSH publishes zero models", () => {
   assert.match(workbench, /host\.connected/);
 });
 
-test("saved SSH devices are exposed disconnected to model picker", () => {
+test("SSH devices are exposed disconnected to model picker with connect contract", () => {
   assert.match(hostApi, /desktopSshMachines/);
-  assert.match(hostApi, /entry\.source === "saved"/);
+  assert.doesNotMatch(hostApi, /\.filter\(\(entry: any\) => entry\.source === "saved"\)/);
   assert.match(hostApi, /Disconnected · 0 models/);
+  assert.match(hostApi, /modelIds/);
+  assert.doesNotMatch(hostApi, /return this\.list\(\)/);
   assert.match(workbench, /b\.source === "saved"/);
+  assert.match(workbench, /duplicateLocalProviderIds/);
+  assert.match(workbench, /localInference\?\.models/);
 });
 
 test("command palette search is centered in top title bar", () => {
