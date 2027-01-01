@@ -77,6 +77,7 @@ import {
   sshApprovalNotice,
   sshStatusDetail,
   sshToggleLabel,
+  toggleSshMachine,
 } from "./sshStatus";
 import {
   collectModelOverrides,
@@ -3875,11 +3876,19 @@ async function renderProviders(duplicateCleanupDone = false) {
     devices.set(device, [...(devices.get(device) ?? []), provider]);
   }
   const deviceCards = [...devices.entries()].map(([device, models]) => {
-    const machine = sshHosts?.find(
-      (host) =>
+    const machine = sshHosts?.find((host) => {
+      const endpoint = (url?: string) =>
+        url?.replace(/\/v1\/?$/, "").replace(/\/+$/, "");
+      return (
         host.host === device ||
-        host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
-    );
+        host.displayName === device ||
+        [host.inferenceUrl, host.ollamaUrl].some(
+          (url) =>
+            url &&
+            models.some((model) => endpoint(url) === endpoint(model.apiBase)),
+        )
+      );
+    });
     const connected = Boolean(machine?.connected);
     const deviceLabel = machine?.displayName ?? deviceDisplayName(device);
     const row = element("div", `provider ssh-server pc-row ${connected ? "connected" : "disconnected"}`);
@@ -3912,59 +3921,22 @@ async function renderProviders(duplicateCleanupDone = false) {
     );
     toggle.onclick = async () => {
       toggle.disabled = true;
-      try {
-        if (machine) {
-          toggle.textContent = connected ? "Disconnecting" : "Connecting";
-          const result = await desktop.connectSsh(machine.host, connected, {
-            user: machine.user,
-            sshPort: machine.sshPort,
-            provider: machine.provider,
-            remotePort: machine.remotePort,
-          });
-          if (!connected && !result.connected) {
-            const subline = text.querySelector(".server-subline");
-            if (subline) {
-              subline.textContent = scrubPlaceholderAliases(
-                result.error ??
-                  result.message ??
-                  `${deviceLabel} did not connect.`,
-              );
-            }
-            toggle.disabled = false;
-            toggle.textContent = connected ? "Disconnect" : "Connect";
-            return;
-          }
-          if (!result.connected) {
-            for (const model of models) await desktop.removeProvider(model.id);
-          }
-          if (result.connected) {
-            const saved = await desktop.saveProvider({
-              title: deviceLabel,
-              ssh: {
-                mode: "managed",
-                host: machine.host,
-                user: machine.user,
-                sshPort: machine.sshPort,
-                provider: machine.provider ?? "llamarack",
-                remotePort: machine.remotePort ?? 8888,
-                autoConnect: false,
-              },
-            });
-            if (
-              saved.warning &&
-              !saved.warning.startsWith("SSH tunnel connected")
-            ) {
-              const subline = text.querySelector(".server-subline");
-              if (subline)
-                subline.textContent = scrubPlaceholderAliases(saved.warning);
-              toggle.disabled = false;
-              toggle.textContent = connected ? "Disconnect" : "Connect";
-              return;
-            }
-          }
-        }
-      } catch (error) {
-        const subline = text.querySelector(".server-subline");
+      const subline = text.querySelector(".server-subline");
+      if (subline) {
+        subline.textContent = connected
+          ? "SSH disconnecting"
+          : "SSH connecting";
+      }
+      toggle.textContent = connected ? "Disconnecting" : "Connecting";
+      const result = await toggleSshMachine(desktop, {
+        host: machine?.host ?? device,
+        label: deviceLabel,
+        connected,
+        user: machine?.user,
+        sshPort: machine?.sshPort,
+        provider: machine?.provider,
+        remotePort: machine?.remotePort,
+      }).catch((error) => {
         if (subline) {
           subline.textContent = scrubPlaceholderAliases(
             String((error as Error)?.message ?? error),
@@ -3972,7 +3944,24 @@ async function renderProviders(duplicateCleanupDone = false) {
         }
         toggle.disabled = false;
         toggle.textContent = connected ? "Disconnect" : "Connect";
+        return null;
+      });
+      if (!result) return;
+      if (result.approvalUrl) {
+        if (subline) {
+          subline.textContent = `Tailscale check approval needed for ${deviceLabel}: `;
+          const link = element("a", "", result.approvalUrl);
+          link.href = result.approvalUrl;
+          link.target = "_blank";
+          link.rel = "noreferrer";
+          subline.append(link, " Approve it, then click Connect again.");
+        }
+        toggle.disabled = false;
+        toggle.textContent = "Connect";
         return;
+      }
+      if (!result.connected) {
+        for (const model of models) await desktop.removeProvider(model.id);
       }
       await renderProviders();
     };
@@ -4183,6 +4172,7 @@ async function renderProviders(duplicateCleanupDone = false) {
           );
           toggle.onclick = async () => {
             toggle.disabled = true;
+            toggle.textContent = running ? "Disconnecting" : "Connecting";
             try {
               await desktop.setSshConnected(provider.id, !running);
             } catch (error) {
@@ -4190,6 +4180,7 @@ async function renderProviders(duplicateCleanupDone = false) {
                 String((error as Error)?.message ?? error),
               );
               toggle.disabled = false;
+              toggle.textContent = sshToggleLabel(sshStatus);
               return;
             }
             await renderProviders();
@@ -4253,61 +4244,32 @@ async function renderProviders(duplicateCleanupDone = false) {
                 ? "Disconnecting"
                 : "Connecting";
               label.textContent = `${hostLabel} · SSH ${sshHost.connected ? "disconnecting" : "connecting"} · ${providerLabels[sshHost.provider ?? ""] ?? sshHost.provider ?? "model server"} port ${sshHost.remotePort ?? 8888}`;
-              try {
-                const result = await desktop.connectSsh(
-                  sshHost.host,
-                  sshHost.connected,
-                  {
-                    user: sshHost.user,
-                    sshPort: sshHost.sshPort,
-                    provider: sshHost.provider,
-                    remotePort: sshHost.remotePort,
-                  },
-                );
-                if (result.approvalUrl) {
-                  label.textContent = `Tailscale check approval needed for ${hostLabel}: `;
-                  const link = element("a", "", result.approvalUrl);
-                  link.href = result.approvalUrl;
-                  link.target = "_blank";
-                  link.rel = "noreferrer";
-                  label.append(link, " Approve it, then click Connect again.");
-                  toggle.disabled = false;
-                  toggle.textContent = "Connect";
-                  return;
-                }
-                if (!sshHost.connected && !result.connected) {
-                  label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(result.error ?? result.message ?? "did not connect.")}`;
-                  toggle.disabled = false;
-                  toggle.textContent = "Connect";
-                  return;
-                }
-                if (result.connected && (result.inferenceUrl || result.ollamaUrl)) {
-                  const saved = await desktop.saveProvider({
-                    title: hostLabel,
-                    ssh: {
-                      mode: "managed",
-                      host: sshHost.host,
-                      user: sshHost.user,
-                      sshPort: sshHost.sshPort,
-                      provider: sshHost.provider ?? result.provider ?? "llamarack",
-                      remotePort: sshHost.remotePort ?? result.remotePort ?? 8888,
-                      autoConnect: false,
-                    },
-                  });
-                  if (
-                    saved.warning &&
-                    !saved.warning.startsWith("SSH tunnel connected")
-                  ) {
-                    label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(saved.warning)}`;
-                    toggle.disabled = false;
-                    toggle.textContent = "Connect";
-                    return;
-                  }
-                }
-              } catch (error) {
+              const result = await toggleSshMachine(desktop, {
+                host: sshHost.host,
+                label: hostLabel,
+                connected: sshHost.connected,
+                user: sshHost.user,
+                sshPort: sshHost.sshPort,
+                provider: sshHost.provider,
+                remotePort: sshHost.remotePort,
+              }).catch((error) => {
                 label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(String((error as Error)?.message ?? error))}`;
                 toggle.disabled = false;
-                toggle.textContent = sshHost.connected ? "Disconnect" : "Connect";
+                toggle.textContent = sshHost.connected
+                  ? "Disconnect"
+                  : "Connect";
+                return null;
+              });
+              if (!result) return;
+              if (result.approvalUrl) {
+                label.textContent = `Tailscale check approval needed for ${hostLabel}: `;
+                const link = element("a", "", result.approvalUrl);
+                link.href = result.approvalUrl;
+                link.target = "_blank";
+                link.rel = "noreferrer";
+                label.append(link, " Approve it, then click Connect again.");
+                toggle.disabled = false;
+                toggle.textContent = "Connect";
                 return;
               }
               await renderProviders();
