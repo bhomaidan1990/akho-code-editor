@@ -24,6 +24,7 @@ export interface SshProviderRef {
 
 /** Providers that are local servers unless apiBase points elsewhere. */
 const LOCAL_PROVIDERS = new Set([
+  "llamarack",
   "ollama",
   "lmstudio",
   "llama.cpp",

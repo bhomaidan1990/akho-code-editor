@@ -611,7 +611,6 @@
                   </button>
                 </div>
                 <div id="server-list" class="server-list">
-                  <div id="ollama-row" class="server-row" hidden></div>
                   <div id="provider-list" class="provider-list"></div>
                   <div id="ssh-hosts" class="provider-list"></div>
                 </div>
@@ -786,8 +785,8 @@
                     <label id="provider-kind-label"
                       >Provider
                       <select id="provider-kind" name="provider-kind" autocomplete="off">
-                        <option value="openai">OpenAI</option>
                         <option value="llamarack">LlamaRack / llama.cpp</option>
+                        <option value="openai">OpenAI</option>
                         <option value="ollama">Ollama (legacy)</option>
                         <option value="ssh" hidden>SSH machine</option>
                         <option value="anthropic">Anthropic</option>

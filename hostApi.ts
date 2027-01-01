@@ -182,6 +182,7 @@ export interface ProviderInfo {
   >;
   apiBase?: string;
   hasKey: boolean;
+  local?: boolean;
   ssh?: SshConnection;
   sshStatus?: SshStatus;
   origin?: "ssh";
@@ -198,8 +199,18 @@ export interface PlaintextSecretInfo {
   replacesExisting: boolean;
 }
 
+export interface LocalInferenceInfo {
+  provider: string;
+  apiBase: string;
+  hasKey: boolean;
+  secretName?: string;
+  secretRef?: string;
+  models?: string[];
+}
+
 export interface SettingsInfo {
   ollamaUrl: string;
+  localInference?: LocalInferenceInfo;
   configPath: string;
   canStoreKeys: boolean;
   providers: ProviderInfo[];
@@ -556,9 +567,13 @@ export function createHostApi(): HostApi {
   interface CustomProviderModel {
     name: string;
     model: string;
+    provider?: string;
     apiBase: string;
     hasKey: boolean;
     contextLength?: number;
+    modelOverrides?: ProviderInfo["modelOverrides"];
+    origin?: "ssh";
+    originName?: string;
   }
 
   function providerId(entry: CustomProviderModel): string {
@@ -577,21 +592,25 @@ export function createHostApi(): HostApi {
     throw new Error("unknown provider entry; reopen Settings and retry");
   }
 
-  function ollamaBase(url: string): string {
+  function v1Base(url: string): string {
     const trimmed = url.trim().replace(/\/+$/, "");
     return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
   }
 
   function storedOllamaUrl(): string {
     const stored = localStorage.getItem("akho.ollamaUrl")?.trim() ?? "";
-    if (
-      !URL.canParse(stored) ||
-      /^https?:\/\/(127\.0\.0\.1|localhost):11434\/?$/.test(stored)
-    ) {
+    if (!stored) return "";
+    if (!URL.canParse(stored) || !/^https?:\/\//.test(stored)) {
       localStorage.removeItem("akho.ollamaUrl");
-      return "http://host.docker.internal:11434";
+      return "";
     }
-    return stored;
+    return stored.replace(/\/+$/, "");
+  }
+
+  function isOldLocalDefault(apiBase: string): boolean {
+    return /^https?:\/\/(127\.0\.0\.1|localhost):8888(\/v1)?\/?$/.test(
+      apiBase,
+    );
   }
 
   async function api(
@@ -897,9 +916,31 @@ export function createHostApi(): HostApi {
   }
 
   let capsPromise: Promise<any> | undefined;
-  function capabilities(): Promise<any> {
+  function capabilities(refresh = false): Promise<any> {
+    if (refresh) capsPromise = undefined;
     capsPromise ??= api("/api/capabilities").catch(() => null);
     return capsPromise;
+  }
+
+  async function localInference(
+    refresh = false,
+  ): Promise<LocalInferenceInfo | undefined> {
+    const caps = await capabilities(refresh);
+    const raw =
+      caps?.localInference ?? caps?.inference?.local ?? caps?.localProvider;
+    const endpoint =
+      raw?.apiBase ?? raw?.inferenceUrl ?? raw?.url ?? raw?.endpoint;
+    if (!raw || !endpoint || !URL.canParse(String(endpoint))) return undefined;
+    return {
+      provider: String(raw.provider ?? raw.kind ?? "llamarack").toLowerCase(),
+      apiBase: v1Base(String(endpoint)),
+      hasKey: Boolean(raw.hasKey ?? raw.secretRef ?? raw.secretName),
+      secretName: raw.secretName ? String(raw.secretName) : undefined,
+      secretRef: raw.secretRef ? String(raw.secretRef) : undefined,
+      models: Array.isArray(raw.models)
+        ? raw.models.map((model: unknown) => String(model)).filter(Boolean)
+        : undefined,
+    };
   }
 
   async function workspaceId(): Promise<string> {
@@ -1176,29 +1217,18 @@ export function createHostApi(): HostApi {
       );
     },
     async ollamaStatus(url) {
-      if (!url?.trim()) {
-        try {
-          const body = await api("/api/ollama/health");
-          return {
-            url: body.url ?? storedOllamaUrl(),
-            models: body.ok ? (body.models ?? []) : null,
-            error: body.ok
-              ? undefined
-              : (body.error ??
-                `backend Ollama health ${body.status ?? "failed"}`),
-          } as any;
-        } catch (error) {
-          return {
-            url: storedOllamaUrl(),
-            models: null,
-            error: String((error as Error)?.message ?? error),
-          } as any;
-        }
+      const target = url?.trim() || storedOllamaUrl();
+      if (!target) {
+        return {
+          url: "",
+          models: null,
+          error: "explicit legacy Ollama address required",
+        } as any;
       }
-      const target = url.trim();
       try {
         const result = await requestEnvelope("config/testCustomProvider", {
-          apiBase: ollamaBase(target),
+          apiBase: v1Base(target),
+          provider: "ollama",
         });
         return {
           url: target,
@@ -1222,25 +1252,41 @@ export function createHostApi(): HostApi {
       );
     },
     async settings() {
-      const entries: CustomProviderModel[] = await requestEnvelope(
-        "config/listCustomProviderModels",
-        undefined,
+      const [entries, local]: [
+        CustomProviderModel[],
+        LocalInferenceInfo | undefined,
+      ] = await Promise.all([
+          requestEnvelope("config/listCustomProviderModels", undefined),
+          localInference(),
+        ]);
+      const legacy = (entries ?? []).find(
+        (entry) => entry.provider === "ollama",
       );
-      const health = await api("/api/ollama/health").catch(() => null);
       return {
-        ollamaUrl: health?.url ?? storedOllamaUrl(),
+        ollamaUrl:
+          storedOllamaUrl() ||
+          (legacy?.apiBase?.replace(/\/v1\/?$/, "") ?? ""),
+        ...(local ? { localInference: local } : {}),
         configPath: "akho-backend server-side config",
         canStoreKeys: true,
-        providers: (entries ?? []).map((entry) => ({
-          id: providerId(entry),
-          provider: (entry as any).provider ?? "openai",
-          title: entry.name,
-          models: [entry.model],
-          apiBase: entry.apiBase,
-          hasKey: Boolean(entry.hasKey),
-          origin: (entry as any).origin,
-          originName: (entry as any).originName,
-        })),
+        providers: (entries ?? []).map((entry) => {
+          const isLocal = Boolean(
+            local && entry.apiBase && v1Base(entry.apiBase) === local.apiBase,
+          );
+          return {
+            id: providerId(entry),
+            provider: entry.provider ?? "openai",
+            title: entry.name,
+            models: entry.model === "AUTODETECT" ? [] : [entry.model],
+            modelOverrides: entry.modelOverrides,
+            apiBase: entry.apiBase,
+            hasKey:
+              Boolean(entry.hasKey) || (isLocal && Boolean(local?.hasKey)),
+            local: isLocal,
+            origin: entry.origin,
+            originName: entry.originName,
+          };
+        }),
       };
     },
     async toggleTheme() {
@@ -1254,8 +1300,6 @@ export function createHostApi(): HostApi {
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         throw new Error("Ollama URL must be http(s)");
       }
-      // Editor-local probe address only; chat models follow the
-      // backend OLLAMA_URL environment, which has no settings endpoint.
       localStorage.setItem("akho.ollamaUrl", url.trim().replace(/\/+$/, ""));
     },
     async saveProvider(input: any) {
@@ -1340,22 +1384,34 @@ export function createHostApi(): HostApi {
           warning: `SSH tunnel connected, ${result.models.length} models discovered live from ${hostName}.`,
         };
       }
-      const models = (input?.models ?? [])
+      const provider = String(input?.provider ?? "openai").toLowerCase();
+      let models = (input?.models ?? [])
         .map((m: string) => String(m).trim())
         .filter(Boolean);
+      const discover =
+        !models.length && (provider === "llamarack" || provider === "ollama");
+      if (discover) models = ["AUTODETECT"];
       let apiBase = String(input?.apiBase ?? "")
         .trim()
         .replace(/\/+$/, "");
-      if (input?.provider === "ollama" && !models.length) {
-        await host.setOllama(apiBase);
-        return {
-          hasKey: false,
-          persisted: true,
-          warning:
-            "Ollama address saved for editor probing. Backend " +
-            "OLLAMA_URL controls chat models; add a model name to " +
-            "register it in backend config.",
-        };
+      const local =
+        provider === "llamarack"
+          ? await localInference(!apiBase || isOldLocalDefault(apiBase))
+          : undefined;
+      if (
+        provider === "llamarack" &&
+        (!apiBase || isOldLocalDefault(apiBase))
+      ) {
+        if (local) {
+          apiBase = local.apiBase;
+        } else if (!apiBase) {
+          throw new Error(
+            "provider not saved: backend local inference endpoint is not " +
+              "available; enter a backend-reachable LlamaRack / llama.cpp " +
+              "endpoint or configure backend localInference in " +
+              "/api/capabilities",
+          );
+        }
       }
       if (!apiBase) {
         throw new Error(
@@ -1363,12 +1419,32 @@ export function createHostApi(): HostApi {
             "an API base URL",
         );
       }
-      if (input?.provider === "ollama") apiBase = ollamaBase(apiBase);
+      if (provider === "ollama" || provider === "llamarack") {
+        apiBase = v1Base(apiBase);
+      }
       if (!models.length) {
         throw new Error("provider not saved: add at least one model name");
       }
+      if (provider === "ollama") {
+        await host.setOllama(apiBase.replace(/\/v1$/, ""));
+      }
+      const effectiveLocal =
+        local && apiBase === local.apiBase ? local : undefined;
       const name = String(input?.title ?? "Custom provider").trim();
-      const original = input?.id ? parseProviderId(input.id) : undefined;
+      let original = input?.id ? parseProviderId(input.id) : undefined;
+      if (!original && provider === "llamarack" && effectiveLocal) {
+        const existing: CustomProviderModel[] =
+          (await requestEnvelope(
+            "config/listCustomProviderModels",
+            undefined,
+          ).catch(() => [])) ?? [];
+        original = (Array.isArray(existing) ? existing : []).find(
+          (entry) =>
+            entry.provider === "llamarack" &&
+            (isOldLocalDefault(entry.apiBase) ||
+              v1Base(entry.apiBase) === apiBase),
+        );
+      }
       let secretName: string | undefined;
       let secretRef: string | undefined;
       if (input?.apiKey) {
@@ -1389,7 +1465,32 @@ export function createHostApi(): HostApi {
           method: "POST",
           body: JSON.stringify({ name: secretName, value: input.apiKey }),
         });
+      } else if (effectiveLocal?.secretRef) {
+        secretName = effectiveLocal.secretName;
+        secretRef = effectiveLocal.secretRef;
       }
+      if (discover) {
+        const probe = await requestEnvelope("config/testCustomProvider", {
+          apiBase,
+          provider,
+          ...(secretName ? { secretName } : {}),
+          ...(secretRef ? { secretRef } : {}),
+        }).catch((error: any) => ({
+          ok: false,
+          error: { message: String(error?.message ?? error) },
+        }));
+        if (!probe?.ok) {
+          throw new Error(
+            `Could not reach provider at ${apiBase}: ` +
+              `${probe?.error?.message ?? probe?.error ?? "discovery failed"}. ` +
+              "The endpoint must be reachable from akho-backend.",
+          );
+        }
+      }
+      const modelOverrides =
+        input?.modelOverrides && Object.keys(input.modelOverrides).length
+          ? input.modelOverrides
+          : undefined;
       for (const [index, model] of models.entries()) {
         const result =
           original && index === 0
@@ -1400,15 +1501,19 @@ export function createHostApi(): HostApi {
                   apiBase: original.apiBase,
                 },
                 name,
+                provider,
                 apiBase,
                 model,
+                ...(modelOverrides ? { modelOverrides } : {}),
                 ...(secretName ? { secretName, secretRef } : {}),
                 clearKey: Boolean(input?.clearKey) || undefined,
               })
             : await requestEnvelope("config/addCustomProviderModel", {
                 name,
+                provider,
                 apiBase,
                 model,
+                ...(modelOverrides ? { modelOverrides } : {}),
                 ...(secretName ? { secretName, secretRef } : {}),
               });
         if (
@@ -1419,7 +1524,15 @@ export function createHostApi(): HostApi {
           throw new Error(result.error ?? "backend refused the provider");
         }
       }
-      return { hasKey: Boolean(secretName), persisted: true };
+      return {
+        hasKey: Boolean(secretName || effectiveLocal?.hasKey),
+        persisted: true,
+        ...(discover
+          ? {
+              warning: `Connected. Models will be discovered from ${apiBase} (AUTODETECT).`,
+            }
+          : {}),
+      };
     },
     async removeProvider(id) {
       const entry = parseProviderId(id);
@@ -1433,8 +1546,19 @@ export function createHostApi(): HostApi {
     },
     async testProvider(id) {
       const entry = parseProviderId(id);
+      const local = await localInference();
+      const isLocal = Boolean(
+        local && entry.apiBase && v1Base(entry.apiBase) === local.apiBase,
+      );
       const result = await requestEnvelope("config/testCustomProvider", {
         apiBase: entry.apiBase,
+        ...(isLocal && local
+          ? {
+              provider: local.provider,
+              ...(local.secretName ? { secretName: local.secretName } : {}),
+              ...(local.secretRef ? { secretRef: local.secretRef } : {}),
+            }
+          : {}),
       });
       return result?.ok
         ? {

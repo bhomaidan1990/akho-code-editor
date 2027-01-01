@@ -81,16 +81,15 @@ test("result scope and snapshot equality guard dirty clearing", () => {
   assert.equal(sameOllamaParallelSettings(settings, { ...settings, scope: "gpu" }), false);
 });
 
-test("initialization is explicit and load retries on settings open", () => {
+test("Ollama parallel loads only for explicit legacy Ollama", () => {
   const workbench = readFileSync(new URL("./workbench.ts", import.meta.url), "utf8");
   const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-  assert.match(workbench, /function wireSettings\(\) \{\s*wireOllamaParallel\(\);/);
-  const reset = workbench.slice(workbench.indexOf("function resetProviderForm()"), workbench.indexOf("function startEditProvider"));
-  assert.doesNotMatch(reset, /wireOllamaParallel/);
-  assert.match(workbench, /wireOllamaParallel\(\);\s*if \(!ollamaParallelDirty && !ollamaParallelSaveGate\.saving\)/);
   const open = workbench.slice(workbench.indexOf("async function openSettings"), workbench.indexOf("function renderSavedLine"));
-  assert.ok(open.indexOf("loadOllamaParallel") < open.indexOf("renderProviders"));
-  assert.ok(open.indexOf("renderOllamaRow") < open.indexOf("renderProviders"));
+  assert.doesNotMatch(open, /loadOllamaParallel|wireOllamaParallel|renderOllamaRow/);
+  assert.match(workbench, /syncLegacyOllamaUi\(true\)/);
+  assert.match(workbench, /provider\.provider === "ollama"/);
+  assert.doesNotMatch(workbench, /127\.0\.0\.1:8888/);
+  assert.doesNotMatch(index, /id="ollama-row"/);
   assert.match(index, /id="ollama-parallel-save"/);
   assert.match(index, /id="ollama-parallel-status"[^>]*aria-live="polite"/);
 });

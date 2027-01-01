@@ -2517,13 +2517,17 @@ function renderSettingsState() {
   byId("compact-threshold-value").textContent = `${thresholdPercent}%`;
 }
 
-async function renderOllamaRow() {
-  // No default Ollama server row: LlamaRack / llama.cpp is the local
-  // default and explicit legacy Ollama providers render in the provider
-  // list like every other configured provider.
-  byId("ollama-row").hidden = true;
-  byId("ollama-edit").hidden = true;
-  document.getElementById("ollama-models")?.replaceChildren();
+function syncLegacyOllamaUi(legacy: boolean) {
+  byId("ollama-edit").hidden = !legacy;
+  if (!legacy) return;
+  wireOllamaParallel();
+  if (
+    !ollamaParallelDirty &&
+    !ollamaParallelSaveGate.saving &&
+    ollamaParallelLoadedScope === null
+  ) {
+    void loadOllamaParallel();
+  }
 }
 
 function applySettingsSearch(query: string) {
@@ -3245,11 +3249,14 @@ async function openFolderEntry(path: string) {
   }
 }
 
-async function refreshOllama() {
+async function refreshWelcomeModels() {
   const box = byId("welcome-models");
   const info = await desktop.settings().catch(() => null);
   const models = [
-    ...new Set((info?.providers ?? []).flatMap((provider) => provider.models)),
+    ...new Set([
+      ...(info?.providers ?? []).flatMap((provider) => provider.models),
+      ...(info?.localInference?.models ?? []),
+    ]),
   ];
   if (!models.length) {
     box.replaceChildren(
@@ -3505,7 +3512,7 @@ async function switchProject(state: ProjectState) {
     document.title = "Continue";
     tree.replaceChildren();
     desktop.watchDirs([]);
-    await Promise.all([renderRecent(), refreshOllama()]);
+    await Promise.all([renderRecent(), refreshWelcomeModels()]);
     return;
   }
   const info = await desktop.info();
@@ -3863,9 +3870,12 @@ async function renderProviders() {
         }
         const subline = text.lastElementChild as HTMLElement;
         subline.className = "muted server-subline";
+        const effectiveHasKey =
+          provider.hasKey ||
+          Boolean(provider.local && info.localInference?.hasKey);
         subline.textContent =
-          provider.provider === "ollama"
-            ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
+          provider.provider === "ollama" || provider.provider === "llamarack"
+            ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"} · ${effectiveHasKey ? "key configured" : "no key"}`
             : `${host} · ${provider.models.join(", ")} · ${
                 provider.hasKey
                   ? info.canStoreKeys
@@ -3880,7 +3890,7 @@ async function renderProviders() {
         key.textContent =
           provider.provider === "ollama"
             ? "Checking…"
-            : provider.hasKey
+            : effectiveHasKey
               ? "Not tested"
               : "No key";
         status.append(dot, key);
@@ -3903,8 +3913,13 @@ async function renderProviders() {
         const kind =
           ssh || provider.origin === "ssh"
             ? "ssh"
-            : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
-                .kind;
+            : provider.local
+              ? "local"
+              : modelLocation(
+                  provider.provider,
+                  provider.apiBase,
+                  info.ollamaUrl,
+                ).kind;
         if (ssh) {
           const port = sshStatus?.port ?? ssh.localPort;
           subline.textContent =
@@ -3943,7 +3958,7 @@ async function renderProviders() {
           row.append(pcIcon(), text);
         } else {
           row.classList.add("model-row");
-          row.setAttribute("aria-label", `Model ${provider.models.join(", ")} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
+          row.setAttribute("aria-label", `Model ${provider.models.join(", ") || "autodetect models"} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
           row.title = row.getAttribute("aria-label") ?? "";
           row.append(modelIcon(), text);
         }
@@ -3978,7 +3993,7 @@ async function renderProviders() {
           return [
             group === "cloud"
               ? pcRowEl("Cloud", "Hosted models", "cloud")
-              : pcRowEl("This PC", "Local, connected", "local"),
+              : pcRowEl("This PC", "Local", "local"),
             row,
           ];
         }
@@ -4106,8 +4121,11 @@ async function renderProviders() {
   await renderPlaintextSecrets(info.canStoreKeys);
   // Providers persist in app settings, the source of truth.
   byId<HTMLDetailsElement>("provider-add").hidden = false;
-  byId("ollama-row").hidden = true;
-  byId("ollama-edit").hidden = true;
+  syncLegacyOllamaUi(
+    info.providers.some((provider) => provider.provider === "ollama") ||
+      Boolean(info.ollamaUrl) ||
+      byId<HTMLSelectElement>("provider-kind").value === "ollama",
+  );
   const addServer = byId<HTMLButtonElement>("server-add");
   addServer.disabled = false;
   addServer.title = "";
@@ -4239,13 +4257,10 @@ async function openSettings(
     button.focus();
   }
   renderSettingsState();
-  wireOllamaParallel();
-  if (!ollamaParallelDirty && !ollamaParallelSaveGate.saving) {
-    void loadOllamaParallel();
-  }
-  void renderOllamaRow();
   const info = await renderProviders();
-  byId<HTMLInputElement>("ollama-url").value = info.ollamaUrl;
+  if (info.ollamaUrl) {
+    byId<HTMLInputElement>("ollama-url").value = info.ollamaUrl;
+  }
   byId("ollama-result").replaceChildren();
   byId("settings-config-path").textContent = info.configPath;
   renderSavedLine();
@@ -4388,8 +4403,7 @@ async function saveOllamaParallel() {
     box.textContent = ollamaParallelSaveStatus(result) +
       (unchanged ? "" : " Newer edits are unsaved.");
     try {
-      await refreshOllama();
-      await renderOllamaRow();
+      await refreshWelcomeModels();
     } catch (error) {
       box.className = "result off";
       box.textContent += ` Status refresh failed: ${String((error as Error)?.message ?? error).replace(/^(Error:\s*)+/, "")}.`;
@@ -4408,7 +4422,6 @@ async function saveOllamaParallel() {
 }
 
 function wireSettings() {
-  wireOllamaParallel();
   desktop.onSshStatus(() => {
     void syncSshApprovalNotices();
     if (!byId("settings").hidden) void renderProviders();
@@ -4427,8 +4440,7 @@ function wireSettings() {
       byId("ollama-result").textContent = String(error);
       return;
     }
-    await refreshOllama();
-    await renderOllamaRow();
+    await refreshWelcomeModels();
     await renderProviders();
   };
   const kind = byId<HTMLSelectElement>("provider-kind");
@@ -4498,8 +4510,9 @@ function wireSettings() {
   };
   const syncKind = () => {
     const ssh = kind.value === "ssh";
-    const ollama = kind.value === "ollama" || kind.value === "llamarack" || ssh;
-    const connection = ssh ? "ssh" : ollama ? "local" : "cloud";
+    const localServer =
+      kind.value === "ollama" || kind.value === "llamarack" || ssh;
+    const connection = ssh ? "ssh" : localServer ? "local" : "cloud";
     for (const button of buttons) {
       const selected = button.dataset.connection === connection;
       button.setAttribute("aria-pressed", String(selected));
@@ -4508,8 +4521,6 @@ function wireSettings() {
     byId("provider-kind-label").hidden = ssh;
     byId("provider-key-label").hidden = byId("provider-base-label").hidden =
       ssh;
-    // SSH names are discovered only after connect, never typed or
-    // stored in Settings. Override rows still allow explicit limits.
     byId("provider-models-label").hidden = ssh;
     if (ssh) models.value = "";
     fields.disabled = fields.hidden = !ssh;
@@ -4518,24 +4529,29 @@ function wireSettings() {
       byId("provider-submit").textContent = editingProvider
         ? "Save changes"
         : "Connect";
-    models.placeholder = modelPlaceholders[ollama ? "ollama" : kind.value];
+    models.placeholder =
+      modelPlaceholders[kind.value] ?? modelPlaceholders["openai-compatible"];
     base.required =
-      kind.value === "ollama" ||
-      kind.value === "llamarack" ||
-      kind.value === "openai-compatible";
-    if (kind.value === "llamarack" && !base.value && !editingProvider) {
-      base.value = "http://127.0.0.1:8888/v1/";
-    }
-    base.placeholder = kind.value === "llamarack"
-      ? "http://127.0.0.1:8888/v1/"
-      : ollama
-        ? "http://localhost:11435"
-      : "https://api.example.com/v1";
+      kind.value === "ollama" || kind.value === "openai-compatible";
+    base.placeholder =
+      kind.value === "llamarack"
+        ? "Leave empty for the backend local LlamaRack / llama.cpp server"
+        : kind.value === "ollama"
+          ? "Backend-reachable Ollama endpoint, e.g. http://host:11434"
+          : "https://api.example.com/v1";
+    byId<HTMLInputElement>("provider-key").placeholder =
+      kind.value === "llamarack"
+        ? "Leave blank to use the backend secret if configured"
+        : "sk-...";
     byId("provider-base-label").querySelector(".muted")!.textContent =
-      base.required ? "required" : "optional";
-    byId("provider-models-label").querySelector(".muted")!.textContent = ollama
-      ? "optional, comma separated"
-      : "comma separated";
+      kind.value === "llamarack"
+        ? "optional, backend local server if empty"
+        : base.required
+          ? "required"
+          : "optional";
+    byId("provider-models-label").querySelector(".muted")!.textContent =
+      localServer ? "optional, comma separated" : "comma separated";
+    if (kind.value === "ollama") syncLegacyOllamaUi(true);
   };
   for (const button of buttons) {
     const connection = button.dataset.connection as keyof typeof modelIcons;
@@ -6319,7 +6335,7 @@ installProblemCapture();
   activeProjectId = "";
   await switchProject(state);
   syncChatBounds();
-  setInterval(() => void refreshOllama(), 15000);
+  setInterval(() => void refreshWelcomeModels(), 15000);
 }
 
 void init();

@@ -6,6 +6,14 @@ const fetchCalls: any[] = [];
 const replaced: string[] = [];
 const prompts: string[] = [];
 let unauthorized = false;
+let localInference: any = {
+  provider: "llamarack",
+  apiBase: "http://inference:8888/v1/",
+  hasKey: true,
+  secretName: "LOCAL_INFERENCE_API_KEY",
+  secretRef: "${{ secrets.LOCAL_INFERENCE_API_KEY }}",
+  models: ["local-model"],
+};
 let currentWorkspace: any = { id: "ws1", path: "/workspace", name: "workspace" };
 let responder: (msg: any) => unknown = () => undefined;
 
@@ -129,6 +137,7 @@ Object.assign(globalThis, {
           reason:
             "SSH tunnels stay host-side; the backend container holds no user SSH keys or agent.",
         },
+        ...(localInference ? { localInference } : {}),
       });
     }
     if (path.endsWith("/api/ollama/health")) {
@@ -239,14 +248,17 @@ test("backend credentials are proxy-injected and never exposed to browser JavaSc
 });
 
 test("settings maps backend custom provider models", async () => {
+  fetchCalls.length = 0;
+  local.removeItem("akho.ollamaUrl");
   responder = (msg) =>
     msg.messageType === "config/listCustomProviderModels"
       ? [
           {
             name: "Local",
-            model: "m1",
-            apiBase: "http://127.0.0.1:11434/v1",
-            hasKey: false,
+            model: "AUTODETECT",
+            provider: "llamarack",
+            apiBase: "http://inference:8888/v1/",
+            hasKey: true,
           },
         ]
       : undefined;
@@ -254,16 +266,24 @@ test("settings maps backend custom provider models", async () => {
   const info = await host.settings();
   assert.equal(info.providers.length, 1);
   assert.equal(info.providers[0].title, "Local");
-  assert.deepEqual(info.providers[0].models, ["m1"]);
-  assert.equal(info.providers[0].apiBase, "http://127.0.0.1:11434/v1");
-  assert.ok(info.ollamaUrl.startsWith("http"));
+  assert.equal(info.providers[0].provider, "llamarack");
+  assert.deepEqual(info.providers[0].models, []);
+  assert.equal(info.providers[0].apiBase, "http://inference:8888/v1/");
+  assert.equal((info.providers[0] as any).local, true);
+  assert.equal(info.ollamaUrl, "");
+  assert.equal((info as any).localInference.apiBase, "http://inference:8888/v1");
+  assert.equal((info as any).localInference.hasKey, true);
+  assert.ok(!fetchCalls.some((c) => c.path.endsWith("/api/ollama/health")));
 });
 
-test("empty stored ollama URL falls back instead of Invalid URL", async () => {
+test("empty stored ollama URL has no Ollama fallback", async () => {
+  fetchCalls.length = 0;
   local.setItem("akho.ollamaUrl", "");
+  responder = () => [];
   const host = createHostApi();
   const info = await host.settings();
-  assert.equal(info.ollamaUrl, "http://host.docker.internal:11434");
+  assert.equal(info.ollamaUrl, "");
+  assert.ok(!fetchCalls.some((c) => c.path.endsWith("/api/ollama/health")));
   assert.equal(info.canStoreKeys, true);
   await assert.rejects(host.setOllama(""), /valid http/);
   local.removeItem("akho.ollamaUrl");
@@ -310,11 +330,14 @@ test("saveProvider stores cloud key in backend secret store, config gets only a 
   );
 });
 
-test("ollamaStatus without address uses backend live discovery, ssh hosts publish no models while disconnected", async () => {
+test("ollamaStatus without explicit address does not probe Ollama, ssh hosts publish no models while disconnected", async () => {
+  fetchCalls.length = 0;
+  local.removeItem("akho.ollamaUrl");
   const host = createHostApi();
   const status = await host.ollamaStatus();
-  assert.equal(status.url, "http://host.docker.internal:11434");
-  assert.deepEqual(status.models, ["live-model"]);
+  assert.equal(status.url, "");
+  assert.equal(status.models, null);
+  assert.ok(!fetchCalls.some((c) => c.path.endsWith("/api/ollama/health")));
   assert.deepEqual(await host.sshHosts(), [
     { host: "gpu-box", connected: false, models: [] },
   ]);
@@ -338,6 +361,7 @@ test("saveProvider without key adds custom provider model", async () => {
     (m) => m.messageType === "config/addCustomProviderModel",
   );
   assert.equal(add.data.model, "m1");
+  assert.equal(add.data.provider, "openai");
 });
 
 test("rename and delete wire to PATCH and DELETE file", async () => {
@@ -444,6 +468,158 @@ test("ssh connect tunnels on explicit request and disconnects", async () => {
     { host: "gpu-box", disconnect: false },
     { host: "gpu-box", disconnect: true },
   ]);
+});
+
+test("saveProvider local LlamaRack empty endpoint and models uses backend local inference AUTODETECT", async () => {
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/testCustomProvider"
+      ? { ok: true, models: ["local-model"] }
+      : msg.messageType === "config/addCustomProviderModel"
+        ? { added: true, name: msg.data.name, hasKey: true }
+        : undefined;
+  const host = createHostApi();
+  const result = await host.saveProvider({
+    provider: "llamarack",
+    title: "LlamaRack / llama.cpp",
+    models: [],
+    apiBase: "",
+  });
+  assert.equal(result.persisted, true);
+  assert.equal(result.hasKey, true);
+  const probe = sent.find((m) => m.messageType === "config/testCustomProvider");
+  assert.equal(probe.data.apiBase, "http://inference:8888/v1");
+  assert.equal(probe.data.provider, "llamarack");
+  assert.equal(probe.data.secretRef, "${{ secrets.LOCAL_INFERENCE_API_KEY }}");
+  const add = sent.find((m) => m.messageType === "config/addCustomProviderModel");
+  assert.equal(add.data.provider, "llamarack");
+  assert.equal(add.data.model, "AUTODETECT");
+  assert.equal(add.data.apiBase, "http://inference:8888/v1");
+  assert.equal(add.data.secretName, "LOCAL_INFERENCE_API_KEY");
+  assert.equal(add.data.secretRef, "${{ secrets.LOCAL_INFERENCE_API_KEY }}");
+});
+
+test("saveProvider local LlamaRack old loopback default migrates to backend endpoint", async () => {
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/addCustomProviderModel"
+      ? { added: true, name: msg.data.name, hasKey: true }
+      : undefined;
+  const host = createHostApi();
+  await host.saveProvider({
+    provider: "llamarack",
+    title: "LlamaRack / llama.cpp",
+    models: ["local-model"],
+    apiBase: "http://127.0.0.1:8888/v1/",
+  });
+  const add = sent.find((m) => m.messageType === "config/addCustomProviderModel");
+  assert.equal(add.data.apiBase, "http://inference:8888/v1");
+  assert.equal(add.data.provider, "llamarack");
+});
+
+test("saveProvider local LlamaRack empty endpoint without backend contract fails closed", async () => {
+  sent.length = 0;
+  localInference = null;
+  try {
+    const host = createHostApi();
+    await assert.rejects(
+      host.saveProvider({ provider: "llamarack", title: "Local", models: [], apiBase: "" }),
+      /backend local inference/,
+    );
+    assert.ok(!sent.some((m) => m.messageType === "config/addCustomProviderModel"));
+  } finally {
+    localInference = {
+      provider: "llamarack",
+      apiBase: "http://inference:8888/v1/",
+      hasKey: true,
+      secretName: "LOCAL_INFERENCE_API_KEY",
+      secretRef: "${{ secrets.LOCAL_INFERENCE_API_KEY }}",
+      models: ["local-model"],
+    };
+  }
+});
+
+test("saveProvider explicit legacy Ollama empty models registers AUTODETECT", async () => {
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/testCustomProvider"
+      ? { ok: true, models: ["legacy-model"] }
+      : msg.messageType === "config/addCustomProviderModel"
+        ? { added: true, name: msg.data.name, hasKey: false }
+        : undefined;
+  const host = createHostApi();
+  await host.saveProvider({
+    provider: "ollama",
+    title: "Ollama (legacy)",
+    models: [],
+    apiBase: "http://legacy-host:11434",
+  });
+  const add = sent.find((m) => m.messageType === "config/addCustomProviderModel");
+  assert.equal(add.data.provider, "ollama");
+  assert.equal(add.data.model, "AUTODETECT");
+  assert.equal(add.data.apiBase, "http://legacy-host:11434/v1");
+  local.removeItem("akho.ollamaUrl");
+});
+
+test("saveProvider local LlamaRack updates old loopback entry instead of duplicating", async () => {
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "LlamaRack / llama.cpp",
+            model: "old-model",
+            provider: "llamarack",
+            apiBase: "http://127.0.0.1:8888/v1/",
+            hasKey: false,
+          },
+        ]
+      : msg.messageType === "config/testCustomProvider"
+        ? { ok: true, models: ["local-model"] }
+        : msg.messageType === "config/updateCustomProviderModel"
+          ? { updated: true }
+          : undefined;
+  const host = createHostApi();
+  await host.saveProvider({
+    provider: "llamarack",
+    title: "LlamaRack / llama.cpp",
+    models: [],
+    apiBase: "",
+  });
+  assert.ok(!sent.some((m) => m.messageType === "config/addCustomProviderModel"));
+  const update = sent.find(
+    (m) => m.messageType === "config/updateCustomProviderModel",
+  );
+  assert.equal(update.data.original.apiBase, "http://127.0.0.1:8888/v1/");
+  assert.equal(update.data.apiBase, "http://inference:8888/v1");
+  assert.equal(update.data.model, "AUTODETECT");
+  assert.equal(update.data.provider, "llamarack");
+});
+
+test("testProvider local entry sends provider and backend secret reference", async () => {
+  sent.length = 0;
+  responder = (msg) =>
+    msg.messageType === "config/listCustomProviderModels"
+      ? [
+          {
+            name: "Local",
+            model: "AUTODETECT",
+            provider: "llamarack",
+            apiBase: "http://inference:8888/v1",
+            hasKey: true,
+          },
+        ]
+      : msg.messageType === "config/testCustomProvider"
+        ? { ok: true, models: ["local-model"] }
+        : undefined;
+  const host = createHostApi();
+  const info = await host.settings();
+  assert.deepEqual((info as any).localInference.models, ["local-model"]);
+  const result = await host.testProvider(info.providers[0].id);
+  assert.equal(result.ok, true);
+  const probe = sent.find((m) => m.messageType === "config/testCustomProvider");
+  assert.equal(probe.data.provider, "llamarack");
+  assert.equal(probe.data.secretRef, "${{ secrets.LOCAL_INFERENCE_API_KEY }}");
 });
 
 test("saveProvider SSH defaults to LlamaRack 8888 and accepts inferenceUrl", async () => {
