@@ -616,7 +616,6 @@ monaco.languages.registerInlineCompletionsProvider(
 );
 
 let chatBoundsFrame = 0;
-let lastChatBounds = "";
 function syncChatBounds() {
   if (chatBoundsFrame) return;
   chatBoundsFrame = requestAnimationFrame(() => {
@@ -642,11 +641,7 @@ function syncChatBoundsNow() {
     width: Math.round(rect.width),
     height: Math.round(rect.height),
   };
-  const key = JSON.stringify(bounds);
-  if (key !== lastChatBounds) {
-    lastChatBounds = key;
-    desktop.layout(bounds);
-  }
+  desktop.layout(bounds);
   if (!diffHost.hidden) diffEditor?.layout();
 }
 
@@ -2640,6 +2635,7 @@ function leaveConfigTab() {
   if (!settingsMain.dataset.tab) return;
   desktop.setChatVisible(false);
   delete settingsMain.dataset.tab;
+  syncChatBounds();
   desktop.sendToChat("navigateTo", { path: "/" });
 }
 

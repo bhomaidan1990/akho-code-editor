@@ -117,3 +117,142 @@ test("opening and switching binary preview tabs hides Monaco and shows each file
   await expect(monaco).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("Settings Models ai-pc Connect click posts ssh connect and shows Connecting", async ({
+  page,
+}) => {
+  const connectPosts: any[] = [];
+  let connected = false;
+  await page.routeWebSocket("**/ws**", (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      const reply = (data: unknown) =>
+        ws.send(
+          JSON.stringify({ messageType: msg.messageType, messageId: msg.messageId, data }),
+        );
+      if (msg.messageType === "config/listCustomProviderModels") {
+        reply([
+          {
+            name: "LlamaRack / llama.cpp",
+            model: "AUTODETECT",
+            provider: "llamarack",
+            apiBase: "http://llamarack:8000/v1",
+            hasKey: false,
+          },
+        ]);
+      } else if (msg.messageType === "config/testCustomProvider") {
+        reply({ ok: true, models: ["local-model"] });
+      } else if (
+        msg.messageType === "config/addCustomProviderModel" ||
+        msg.messageType === "config/updateCustomProviderModel"
+      ) {
+        reply({ added: true });
+      } else {
+        reply({});
+      }
+    });
+  });
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    let body: unknown = {};
+    if (path === "/api/workspaces") {
+      body = { workspaces: [{ id: "ws1", path: "/workspace/demo", name: "demo" }] };
+    } else if (path === "/api/workspaces/ws1/files") {
+      body = { entries: [] };
+    } else if (path === "/api/capabilities") {
+      body = {
+        localInference: {
+          provider: "llamarack",
+          apiBase: "http://llamarack:8000/v1",
+          models: ["local-model"],
+        },
+      };
+    } else if (path === "/api/ssh/status") {
+      body = {
+        hosts: [
+          {
+            host: "ai-pc",
+            displayName: "ai-pc",
+            connected,
+            models: connected ? ["Qwen3-Coder-30B-A3B"] : [],
+            provider: "llamarack",
+            remotePort: 8888,
+            source: "saved",
+            ...(connected ? { inferenceUrl: "http://127.0.0.1:18888/v1" } : {}),
+          },
+        ],
+      };
+    } else if (path === "/api/ssh/connect") {
+      connectPosts.push(route.request().postDataJSON());
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      connected = true;
+      body = {
+        connected: true,
+        provider: "llamarack",
+        remotePort: 8888,
+        inferenceUrl: "http://127.0.0.1:18888/v1",
+        models: ["Qwen3-Coder-30B-A3B"],
+      };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.route("**/chat/**", (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>chat</body></html>" }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator("#settings-nav [data-config-tab=providers]").click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.getElementById("chat-frame")?.parentElement?.id,
+      ),
+    )
+    .toBe("settings-main");
+  await page.locator("#settings-nav [data-section=models]").click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.getElementById("chat-frame")?.parentElement?.id,
+      ),
+    )
+    .toBe("chat-slot");
+  const row = page.locator("#ssh-hosts .provider", { hasText: "ai-pc" });
+  await expect(row).toContainText("SSH disconnected");
+  await expect(row).toContainText("0 models");
+  const toggle = row.getByRole("button", { name: "Connect ai-pc" });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toBeEnabled();
+  const hit = await toggle.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    return {
+      inert: Boolean((el as HTMLElement).closest("[inert]")),
+      topIsToggle: top === el,
+      top: top ? `${top.tagName}#${top.id}.${top.className}` : "none",
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    };
+  });
+  expect(hit, JSON.stringify(hit)).toMatchObject({ inert: false, topIsToggle: true });
+  await toggle.click();
+  await expect(toggle).toHaveText("Connecting");
+  await expect(row).toContainText("SSH connecting");
+  await expect
+    .poll(() => connectPosts.length, { timeout: 5000 })
+    .toBeGreaterThan(0);
+  expect(connectPosts[0]).toMatchObject({ host: "ai-pc", disconnect: false });
+  await expect(row).toContainText("SSH connected", { timeout: 10000 });
+  await expect(page.locator("#ssh-hosts")).toContainText("Qwen3-Coder-30B-A3B");
+  await expect(page.locator("#ssh-hosts")).not.toContainText("fleet-a");
+  expect(errors).toEqual([]);
+});
