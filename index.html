@@ -100,8 +100,8 @@
               <ul id="recent" class="recent"></ul>
             </div>
             <div class="card">
-              <h2>Ollama models</h2>
-              <button class="button secondary small" data-command="ollama-ssh">
+              <h2>Models</h2>
+              <button class="button secondary small" data-command="ssh-models">
                 Connect via SSH
               </button>
               <div id="welcome-models"></div>
@@ -417,19 +417,90 @@
           ></div>
         </div>
         <div id="panel-logs" class="panel-body" role="tabpanel" hidden>
-          <div class="shell-head">
+          <div class="shell-head logs-head">
             <span class="muted"
               >Errors and status from the app and its engine</span
             >
+            <input
+              type="search"
+              id="logs-search"
+              name="logs-search"
+              autocomplete="off"
+              placeholder="Search logs"
+              aria-label="Search logs"
+            />
+            <select
+              id="logs-severity"
+              name="logs-severity"
+              autocomplete="off"
+              aria-label="Filter logs by severity"
+            >
+              <option value="all">All severities</option>
+              <option value="error">Errors</option>
+              <option value="warning">Warnings</option>
+              <option value="info">Info</option>
+              <option value="debug">Debug</option>
+              <option value="other">Other</option>
+            </select>
+            <select
+              id="logs-source"
+              name="logs-source"
+              autocomplete="off"
+              aria-label="Filter logs by source"
+            >
+              <option value="all">All sources</option>
+            </select>
+            <span id="logs-count" class="muted" aria-live="polite"></span>
             <div class="spacer"></div>
-            <button type="button" id="logs-copy" class="button secondary small">
-              Copy
+            <button
+              type="button"
+              id="logs-pause"
+              class="button secondary small"
+              aria-pressed="false"
+              title="Pause log updates"
+            >
+              Pause
             </button>
-            <button type="button" id="logs-save" class="button secondary small">
-              Save
+            <button
+              type="button"
+              id="logs-clear"
+              class="button secondary small"
+              title="Clear the log view, new entries still appear"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              id="logs-restore"
+              class="button secondary small"
+              title="Restore cleared log entries"
+              hidden
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              id="logs-copy"
+              class="button secondary small"
+              title="Copy the filtered log entries shown"
+            >
+              Copy filtered
+            </button>
+            <button
+              type="button"
+              id="logs-save"
+              class="button secondary small"
+              title="Save the filtered log entries shown"
+            >
+              Save filtered
             </button>
           </div>
-          <pre id="logs-output" tabindex="0" aria-label="Logs"></pre>
+          <div
+            id="logs-output"
+            tabindex="0"
+            aria-label="Logs"
+            role="log"
+          ></div>
         </div>
         <div
           id="panel-plan-execution"
@@ -604,21 +675,26 @@
                     id="server-ssh"
                     class="button secondary"
                   >
-                    Ollama via SSH
+                    SSH machine
                   </button>
                   <button type="button" id="server-add" class="button primary">
                     + Add server
                   </button>
                 </div>
                 <div id="server-list" class="server-list">
-                  <div id="ollama-row" class="server-row"></div>
                   <div id="provider-list" class="provider-list"></div>
                   <div id="ssh-hosts" class="provider-list"></div>
                 </div>
+                <label class="row" for="legacy-ollama-enabled">
+                  <span>
+                    Legacy providers (deprecated)
+                    <span class="muted">Show Ollama models. LlamaRack / llama.cpp stays the default.</span>
+                  </span>
+                  <input id="legacy-ollama-enabled" name="legacy-ollama-enabled" autocomplete="off" type="checkbox" role="switch" aria-label="Show legacy Ollama models" />
+                </label>
                 <div id="ollama-edit" hidden>
                   <p class="muted">
-                    Default Ollama address. To keep this server and connect to
-                    another machine, choose Add server, then SSH.
+                    Legacy Ollama address, explicit only. LlamaRack / llama.cpp is the default local and SSH inference server.
                   </p>
                   <form id="ollama-form" class="row">
                     <input
@@ -688,10 +764,10 @@
                         >Connection
                         <select id="ssh-mode" name="ssh-mode" autocomplete="off">
                           <option value="managed">
-                            Connect to running Ollama
+                            Connect to running LlamaRack / llama.cpp
                           </option>
-                          <option value="start">
-                            Start Ollama and connect
+                          <option value="start" hidden>
+                            Start Ollama and connect (legacy, deprecated)
                           </option>
                           <option value="existing">
                             Use an existing tunnel
@@ -735,9 +811,9 @@
                           />
                         </label>
                         <label
-                          >Remote Ollama port
+                          >Remote inference port
                           <span class="muted"
-                            >on the SSH host, usually 11434</span
+                            >on the SSH host, usually 8888 for LlamaRack</span
                           >
                           <input
                             id="ssh-remote"
@@ -746,7 +822,7 @@
                             type="number"
                             min="1"
                             max="65535"
-                            value="11434"
+                            value="8888"
                             required
                           />
                         </label>
@@ -787,9 +863,10 @@
                     <label id="provider-kind-label"
                       >Provider
                       <select id="provider-kind" name="provider-kind" autocomplete="off">
+                        <option value="llamarack">LlamaRack / llama.cpp</option>
                         <option value="openai">OpenAI</option>
-                        <option value="ollama" hidden>Ollama</option>
-                        <option value="ssh" hidden>Ollama over SSH</option>
+                        <option value="ollama" hidden>Ollama (legacy, deprecated)</option>
+                        <option value="ssh" hidden>SSH machine</option>
                         <option value="anthropic">Anthropic</option>
                         <option value="gemini">Google Gemini</option>
                         <option value="openrouter">OpenRouter</option>

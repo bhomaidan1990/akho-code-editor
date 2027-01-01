@@ -1,4 +1,5 @@
 import type { GitFileChange, GitRequest, GitResult, GitState } from "./hostApi";
+import { isManagedPlanPath } from "./planPreview.ts";
 
 export interface GitGroups {
   staged: GitFileChange[];
@@ -34,8 +35,26 @@ export function groupGitChanges(files: GitFileChange[]): GitGroups {
   return groups;
 }
 
-export function gitBadgeCount(state?: GitState): number {
-  return state?.isRepo ? state.files.length : 0;
+export function isManagedPlanChange(file: GitFileChange): boolean {
+  return isManagedPlanPath(file.path);
+}
+
+export function visibleGitFiles(
+  files: GitFileChange[],
+  showManagedPlans: boolean,
+): GitFileChange[] {
+  return showManagedPlans
+    ? files
+    : files.filter((file) => !isManagedPlanChange(file));
+}
+
+export function gitBadgeCount(
+  state?: GitState,
+  showManagedPlans = false,
+): number {
+  return state?.isRepo
+    ? visibleGitFiles(state.files, showManagedPlans).length
+    : 0;
 }
 
 export interface GitGraphRow {
@@ -86,6 +105,9 @@ export interface GitPanelHandlers {
   openDiff(file: GitFileChange, staged: boolean): Promise<void>;
   closeDiff(): void;
   refresh(): Promise<void>;
+  showManagedPlans?: boolean;
+  onToggleManagedPlans?: (show: boolean) => void;
+  deleteManagedPlan?: (path: string) => void | Promise<void>;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -294,7 +316,14 @@ export function renderGitPanel(
     ),
   );
 
-  const groups = groupGitChanges(state.files);
+  const showManagedPlans = handlers.showManagedPlans ?? false;
+  const visibleFiles = visibleGitFiles(state.files, showManagedPlans);
+  const managedFiles = state.files.filter(isManagedPlanChange);
+  const hiddenManaged = showManagedPlans ? [] : managedFiles;
+  const hiddenStagedManaged = hiddenManaged.some(
+    (file) => file.index !== " " && file.index !== "?",
+  );
+  const groups = groupGitChanges(visibleFiles);
   const commitBox = el("input", "git-commit-box");
   commitBox.id = "git-commit-message";
   commitBox.name = "git-commit-message";
@@ -307,25 +336,28 @@ export function renderGitPanel(
   commitBox.onkeydown = (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      if (groups.staged.length) doCommit();
+      if (groups.staged.length && !hiddenStagedManaged) doCommit();
     }
   };
   const split = el("div", "git-commit-split");
   const commitMain = el("button", "git-commit-main");
   commitMain.type = "button";
-  commitMain.title = "Commit staged";
-  commitMain.setAttribute("aria-label", "Commit staged");
-  commitMain.disabled = busy || groups.staged.length === 0;
+  commitMain.title = hiddenStagedManaged
+    ? "Show managed plans before committing, a managed plan is staged"
+    : "Commit staged";
+  commitMain.setAttribute("aria-label", commitMain.title);
+  commitMain.disabled =
+    busy || groups.staged.length === 0 || hiddenStagedManaged;
   commitMain.onclick = doCommit;
   commitMain.append(icon("check"), el("span", undefined, "Commit"));
   const menu = el("div", "git-commit-menu");
   menu.hidden = true;
-  const menuCommit = button("Commit staged", "Commit staged", doCommit, busy || groups.staged.length === 0);
+  const menuCommit = button("Commit staged", "Commit staged", doCommit, busy || groups.staged.length === 0 || hiddenStagedManaged);
   const menuStash = button(
     "Stash changes",
     "Stash including untracked",
     () => void handlers.action({ action: "stashPush" }),
-    busy || !state.files.length,
+    busy || !visibleFiles.length,
   );
   menu.append(menuCommit, menuStash);
   const chevron = iconButton("chevron", "More commit actions", () => {
@@ -344,11 +376,11 @@ export function renderGitPanel(
     );
   }
 
-  if (state.files.length) {
+  if (visibleFiles.length) {
     const changesHead = el("div", "git-changes-head");
     changesHead.append(
       el("span", "git-group-name", "Changes"),
-      el("span", "git-count-pill", String(state.files.length)),
+      el("span", "git-count-pill", String(visibleFiles.length)),
     );
     const changesActions = el("span", "git-head-actions");
     changesActions.append(
@@ -358,9 +390,13 @@ export function renderGitPanel(
         () => {
           if (!window.confirm("Discard all changes?")) return;
           void (async () => {
-            for (const file of [...groups.changes, ...groups.conflicts])
+            for (const file of [...groups.changes, ...groups.conflicts].filter(
+              (item) => !isManagedPlanChange(item),
+            ))
               await handlers.action({ action: "discard", path: file.path, confirm: true });
-            for (const file of groups.untracked)
+            for (const file of groups.untracked.filter(
+              (item) => !isManagedPlanChange(item),
+            ))
               await handlers.action({ action: "deleteUntracked", path: file.path, confirm: true });
           })();
         },
@@ -371,7 +407,9 @@ export function renderGitPanel(
         "Stage all changes",
         () => {
           void (async () => {
-            for (const file of [...groups.changes, ...groups.untracked, ...groups.conflicts])
+            for (const file of [...groups.changes, ...groups.untracked, ...groups.conflicts].filter(
+              (item) => !isManagedPlanChange(item),
+            ))
               await handlers.action({ action: "stage", path: file.path });
           })();
         },
@@ -381,6 +419,29 @@ export function renderGitPanel(
     );
     changesHead.append(changesActions);
     container.append(changesHead);
+  }
+  if (managedFiles.length) {
+    const notice = el("div", "git-managed-plans");
+    const count = managedFiles.length;
+    const label = `${count} managed plan file${count === 1 ? "" : "s"} ${showManagedPlans ? "shown" : "hidden"}`;
+    notice.append(
+      el(
+        "span",
+        "muted",
+        hiddenStagedManaged
+          ? `${label}, including staged. Show them before committing.`
+          : label,
+      ),
+    );
+    const toggle = button(
+      showManagedPlans ? "Hide managed plans" : "Show managed plans",
+      showManagedPlans ? "Hide managed plans" : "Show managed plans",
+      () => handlers.onToggleManagedPlans?.(!showManagedPlans),
+      busy,
+    );
+    toggle.setAttribute("aria-pressed", String(showManagedPlans));
+    notice.append(toggle);
+    container.append(notice);
   }
   const renderGroup = (
     title: string,
@@ -414,7 +475,16 @@ export function renderGitPanel(
       actions.append(
         iconButton("diff", "Open diff", () => void handlers.openDiff(file, staged), busy),
       );
-      if (title === "Untracked") {
+      if (isManagedPlanChange(file) && handlers.deleteManagedPlan) {
+        actions.append(
+          iconButton(
+            "trash",
+            "Delete managed plan",
+            () => void handlers.deleteManagedPlan?.(file.path),
+            busy,
+          ),
+        );
+      } else if (title === "Untracked") {
         actions.append(
           iconButton("plus", "Stage file", () => void handlers.action({ action: "stage", path: file.path }), busy),
           iconButton("trash", "Delete untracked file", () => {
@@ -445,7 +515,7 @@ export function renderGitPanel(
   renderGroup("Staged Changes", groups.staged, true);
   renderGroup("Changes", groups.changes, false);
   renderGroup("Untracked", groups.untracked, false);
-  if (!state.files.length) {
+  if (!visibleFiles.length) {
     container.append(el("p", "muted", "Working tree clean."));
   }
 
@@ -622,7 +692,7 @@ export function renderGitPanel(
           action: "stashPush",
           message: stashBox.value || undefined,
         }),
-      busy || !state.files.length,
+      busy || !visibleFiles.length,
     ),
   );
   for (const stash of state.stashes) {

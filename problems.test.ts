@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addProblem, matchProblemsInText, problemCounts, replaceProblemsBySource, toolStatusProblems, ansiSegments, logSegments } from "./problems.ts";
+import { addProblem, matchProblemsInText, problemCounts, replaceProblemsBySource, toolStatusProblems, ansiSegments, logSegments, parseLogEntries, filterLogEntries, logSources, formatLogEntries } from "./problems.ts";
 
 describe("problems", () => {
   it("matches tsc and lint output with file and line", () => {
@@ -89,5 +89,52 @@ describe("panel colors", () => {
     assert.deepEqual(segments.filter((s) => s.className).map((s) => s.className), [
       "log-time", "log-error", "log-source", "log-path",
     ]);
+  });
+});
+
+
+describe("logs panel entries", () => {
+  const text = [
+    '{"level":"warn","event":"decomposition.plan.invalid","source":"planner","reason":"missing tasks"}',
+    '{"level":"warn","event":"decomposition.plan.invalid","source":"planner","reason":"missing tasks"}',
+    '{"level":50,"event":"engine.failed","msg":"boom"}',
+    "2027-01-01T10:00:00Z INFO [engine] ready",
+    "2027-01-01T10:00:01Z DEBUG [engine] tick",
+    "plain status line",
+  ].join("\n");
+  it("parses JSON and plain lines, dedupes adjacent repeats with count", () => {
+    const entries = parseLogEntries(text);
+    assert.equal(entries.length, 5);
+    assert.deepEqual(
+      [entries[0].severity, entries[0].source, entries[0].count],
+      ["warning", "planner", 2],
+    );
+    assert.match(entries[0].summary, /decomposition\.plan\.invalid/);
+    assert.doesNotMatch(entries[0].summary, /^\{/);
+    assert.equal(entries[1].severity, "error");
+    assert.equal(entries[1].source, "engine");
+    assert.equal(entries[2].severity, "info");
+    assert.equal(entries[2].summary, "ready");
+    assert.equal(entries[3].severity, "debug");
+    assert.deepEqual(logSources(entries), ["planner", "engine", "app"]);
+  });
+  it("filters by search severity and source, formats filtered raw truthfully", () => {
+    const entries = parseLogEntries(text);
+    assert.equal(filterLogEntries(entries, { query: "invalid" }).length, 1);
+    assert.equal(filterLogEntries(entries, { severity: "error" }).length, 1);
+    assert.equal(filterLogEntries(entries, { source: "engine" }).length, 3);
+    assert.equal(
+      filterLogEntries(entries, { severity: "info", source: "planner" }).length,
+      0,
+    );
+    const formatted = formatLogEntries(filterLogEntries(entries, { query: "invalid" }));
+    assert.match(formatted, /decomposition\.plan\.invalid/);
+    assert.match(formatted, /repeated 2 times/);
+    assert.doesNotMatch(formatted, /boom/);
+  });
+  it("keeps stack continuation as detail of previous entry", () => {
+    const entries = parseLogEntries("ERROR [app] failed\n  at run (a.ts:1:1)");
+    assert.equal(entries.length, 1);
+    assert.match(entries[0].detail ?? "", /at run/);
   });
 });

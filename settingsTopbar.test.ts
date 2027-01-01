@@ -48,11 +48,15 @@ test("disconnected SSH publishes zero models", () => {
   assert.match(workbench, /host\.connected/);
 });
 
-test("saved SSH devices are exposed disconnected to model picker", () => {
+test("SSH devices are exposed disconnected to model picker with connect contract", () => {
   assert.match(hostApi, /desktopSshMachines/);
-  assert.match(hostApi, /entry\.source === "saved"/);
+  assert.doesNotMatch(hostApi, /\.filter\(\(entry: any\) => entry\.source === "saved"\)/);
   assert.match(hostApi, /Disconnected · 0 models/);
+  assert.match(hostApi, /modelIds/);
+  assert.doesNotMatch(hostApi, /return this\.list\(\)/);
   assert.match(workbench, /b\.source === "saved"/);
+  assert.match(workbench, /duplicateLocalProviderIds/);
+  assert.match(workbench, /localInference\?\.models/);
 });
 
 test("command palette search is centered in top title bar", () => {
@@ -152,4 +156,19 @@ test("Source Control rail is a narrow elegant icon only", () => {
   assert.match(css, /\.git-rail-button svg \{ width: 22px; height: 30px; stroke-width: 1\.5; \}/);
   assert.match(css, /\.git-badge \{[\s\S]*?right: -14px;[\s\S]*?bottom: -6px;/);
   assert.match(workbench, /Source Control, \$\{count\} changes/);
+});
+
+test("overlay Escape dismisses layered find and edit before closing", () => {
+  assert.match(workbench, /window\.addEventListener\(\s*"keydown",\s*\(event\) => \{\s*if \(event\.key !== "Escape"\) return;/);
+  assert.match(workbench, /provider-add[\s\S]{0,300}resetProviderForm\(\)/);
+  assert.match(workbench, /settings-search[\s\S]{0,300}applySettingsSearch\(""\)/);
+  assert.match(workbench, /closeOverlays\(\);[\s\S]{0,80}\},\s*true,\s*\);/);
+  assert.match(workbench, /document\.addEventListener\("click"[\s\S]{0,300}file-menu/);
+});
+
+test("Settings local row dedupes Local, formats endpoint, probes status", () => {
+  assert.match(workbench, /dedupeLocalTitle\(/);
+  assert.match(workbench, /formatEndpointDisplay\(provider\.apiBase\)/);
+  assert.doesNotMatch(workbench, /\$\{provider\.apiBase \?\? host\}/);
+  assert.match(workbench, /provider\.provider === "llamarack"[\s\S]{0,400}desktop\.testProvider\(provider\.id\)/);
 });

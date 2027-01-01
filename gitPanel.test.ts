@@ -6,6 +6,7 @@ import {
   groupGitChanges,
   refreshedGitDiff,
   renderGitPanel,
+  visibleGitFiles,
 } from "./gitPanel.ts";
 
 test("groups staged changes untracked conflicts", () => {
@@ -153,7 +154,7 @@ function gitState(overrides: Record<string, unknown> = {}): any {
     ...overrides,
   };
 }
-function render(state: any, diff?: any) {
+function render(state: any, diff?: any, extra: any = {}) {
   Object.assign(globalThis, {
     document: {
       createElement: (tag: string) => new FakeEl(tag),
@@ -168,6 +169,7 @@ function render(state: any, diff?: any) {
     openDiff: async () => {},
     closeDiff: () => {},
     refresh: async () => {},
+    ...extra,
   });
   return { container, actions };
 }
@@ -263,4 +265,34 @@ test("git graph assigns merge parent to second lane", () => {
   assert.ok(texts(rendered.container).includes("Graph"));
   assert.ok(texts(rendered.container).includes("work"));
   assert.ok(findAll(rendered.container, "circle").length >= 3);
+});
+
+
+test("managed plan files hidden by default, shown on toggle, badge follows", () => {
+  const files = [
+    { path: "src/a.ts", index: " ", worktree: "M" },
+    { path: ".continue/plans/p1/PLAN.md", index: "?", worktree: "?" },
+    { path: "docs/PLAN.md", index: "?", worktree: "?" },
+  ] as any;
+  assert.deepEqual(visibleGitFiles(files, false).map((f: any) => f.path), [
+    "src/a.ts",
+    "docs/PLAN.md",
+  ]);
+  assert.equal(visibleGitFiles(files, true).length, 3);
+  assert.equal(gitBadgeCount(gitState({ files })), 2);
+  assert.equal(gitBadgeCount(gitState({ files }), true), 3);
+  const hidden = render(gitState({ files }));
+  assert.ok(!texts(hidden.container).includes(".continue/plans/p1"));
+  assert.ok(texts(hidden.container).some((t) => /1 managed plan file hidden/.test(t)));
+  const deleted: string[] = [];
+  const shown = render(gitState({ files }), undefined, {
+    showManagedPlans: true,
+    deleteManagedPlan: async (path: string) => void deleted.push(path),
+  });
+  const trash = findAll(shown.container, "button").find(
+    (b) => b.title === "Delete managed plan",
+  );
+  assert.ok(trash, "shown managed plan has a delete action");
+  trash?.onclick?.();
+  assert.deepEqual(deleted, [".continue/plans/p1/PLAN.md"]);
 });

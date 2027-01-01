@@ -63,11 +63,21 @@ import {
   type NavigationLocation,
 } from "./navigationHistory";
 import { fileIcon, folderIcon } from "./icons";
-import { sidebarModelLocation } from "./modelLocation";
+import {
+  dedupeLocalTitle,
+  formatEndpointDisplay,
+  isPlaceholderModelAlias,
+  modelDisplayName,
+  modelDisplayNames,
+  scrubPlaceholderAliases,
+  sidebarModelLocation,
+  type ModelIdentity,
+} from "./modelLocation";
 import {
   sshApprovalNotice,
   sshStatusDetail,
   sshToggleLabel,
+  toggleSshMachine,
 } from "./sshStatus";
 import {
   collectModelOverrides,
@@ -85,7 +95,13 @@ import {
   ollamaParallelSaveStatus,
   validateOllamaParallelSettings,
 } from "./ollamaParallelSettings.ts";
-import { isManagedPlanPath, renderPlanPreview } from "./planPreview";
+import {
+  isManagedPlanPath,
+  managedPlanDeleteWarning,
+  managedPlanRelativePath,
+  planMarkdownStatus,
+  renderPlanPreview,
+} from "./planPreview";
 import { renderPlanPanel } from "./planPanel";
 import {
   changeAt,
@@ -114,7 +130,13 @@ import { parseArgvInput } from "./shellPanelInput";
 import {
   addProblem,
   ansiSegments,
+  filterLogEntries,
+  formatLogEntries,
   logSegments,
+  logSources,
+  parseLogEntries,
+  type LogEntry,
+  type LogSeverity,
   matchProblemsInText,
   problemCounts,
   replaceProblemsBySource,
@@ -606,7 +628,6 @@ monaco.languages.registerInlineCompletionsProvider(
 );
 
 let chatBoundsFrame = 0;
-let lastChatBounds = "";
 function syncChatBounds() {
   if (chatBoundsFrame) return;
   chatBoundsFrame = requestAnimationFrame(() => {
@@ -632,11 +653,7 @@ function syncChatBoundsNow() {
     width: Math.round(rect.width),
     height: Math.round(rect.height),
   };
-  const key = JSON.stringify(bounds);
-  if (key !== lastChatBounds) {
-    lastChatBounds = key;
-    desktop.layout(bounds);
-  }
+  desktop.layout(bounds);
   if (!diffHost.hidden) diffEditor?.layout();
 }
 
@@ -651,9 +668,12 @@ function toRelative(path: string) {
   const plain = path.startsWith("file://")
     ? decodeURIComponent(new URL(path).pathname)
     : path;
-  return plain.startsWith(workspacePath + "/")
-    ? plain.slice(workspacePath.length + 1)
-    : plain;
+  return (
+    managedPlanRelativePath(plain) ??
+    (plain.startsWith(workspacePath + "/")
+      ? plain.slice(workspacePath.length + 1)
+      : plain)
+  );
 }
 
 function cloneWithoutIds<T extends HTMLElement>(node: T): T {
@@ -717,12 +737,41 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
   if (binary) view.binaryName.textContent = binary.path;
   const plan = !review && tab?.planPreview ? tab : undefined;
   view.planPreview.hidden = !plan;
-  if (plan && view.planPreview.dataset.path !== plan.path) {
-    view.planPreview.dataset.path = plan.path;
-    view.planPreview.innerHTML = renderPlanPreview(plan.model.getValue());
+  if (plan) {
+    view.planPreview.tabIndex = -1;
+    view.planPreview.setAttribute(
+      "aria-label",
+      `Protected managed plan preview ${plan.path}`,
+    );
+  }
+  if (plan) {
+    const content = plan.model.getValue();
+    const active = isActivePlanPath(plan.path);
+    const running = active && planPanelState?.running === true;
+    let hash = 0;
+    for (let i = 0; i < content.length; i++) {
+      hash = (hash * 31 + content.charCodeAt(i)) | 0;
+    }
+    const renderKey = `${plan.path}|${hash}|${active}|${running}`;
+    if (view.planPreview.dataset.renderKey !== renderKey) {
+      view.planPreview.dataset.path = plan.path;
+      view.planPreview.dataset.renderKey = renderKey;
+      view.planPreview.innerHTML = renderPlanPreview(content, {
+        path: plan.path,
+        active,
+        running,
+      });
+    }
+    const deleteButton =
+      view.planPreview.querySelector<HTMLButtonElement>("[data-plan-delete]");
+    if (deleteButton) {
+      deleteButton.onclick = () =>
+        void deleteManagedPlan(deleteButton.dataset.planDelete ?? plan.path);
+    }
   }
   if (!plan) {
     delete view.planPreview.dataset.path;
+    delete view.planPreview.dataset.renderKey;
     view.planPreview.replaceChildren();
   }
   view.editorHost.style.display =
@@ -1636,7 +1685,11 @@ async function closeTab(tab: Tab, groupId = editorGroupsState.activeGroupId) {
   }
 }
 
-async function openFile(path: string, txId?: string, targetGroupId?: string) {
+async function openFile(
+  path: string,
+  txId?: string,
+  targetGroupId?: string,
+): Promise<boolean> {
   const pending = txId
     ? (selectReview(sessionReviews(reviewQueue, reviewScope), txId) ??
       reviewQueue.find(
@@ -1648,11 +1701,11 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
     openReviewTab(pending);
     desktop.sendToChat("desktop/focusSettings", "navigation");
     diffEditor?.focus();
-    if (pending.kind === "create") return;
+    if (pending.kind === "create") return true;
   } else {
     if (txId) {
       pendingOpenTxId = txId;
-      return;
+      return false;
     }
     if (review) hideReview();
   }
@@ -1661,14 +1714,22 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
   let groupId = targetGroupId ?? editorGroupsState.activeGroupId;
   let tab = groupTab(relative);
   if (tab?.planPreview && !pending) {
-    const content = await desktop.read(relative);
-    if (projectId !== activeProjectId) return;
+    let content: string;
+    try {
+      content = await desktop.read(relative);
+    } catch (error) {
+      noticeGentle(
+        `Could not open PLAN.md: ${error instanceof Error ? error.message : "Could not read the managed plan."}`,
+      );
+      return false;
+    }
+    if (projectId !== activeProjectId) return false;
     if (content !== tab.model.getValue()) {
       tab.model.setValue(content);
       tab.savedVersion = tab.model.getAlternativeVersionId();
     }
     activate(tab, groupId);
-    return;
+    return true;
   }
   if (!tab) {
     const ext = extensionOf(relative);
@@ -1687,15 +1748,28 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
         noticeGentle(
           error instanceof Error ? error.message : "Could not open file.",
         );
-        return;
+        return false;
       }
       content = "";
     } else if (binary) {
       content = "";
+    } else if (pending?.originalFileContent !== undefined) {
+      content = pending.originalFileContent;
     } else {
-      content = pending?.originalFileContent ?? (await desktop.read(relative));
+      try {
+        content = await desktop.read(relative);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Could not read the file.";
+        noticeGentle(
+          isManagedPlanPath(relative)
+            ? `Could not open PLAN.md: ${message}`
+            : `Could not open ${relative}: ${message}`,
+        );
+        return false;
+      }
     }
-    if (projectId !== activeProjectId) return;
+    if (projectId !== activeProjectId) return false;
     if (!getEditorGroup(editorGroupsState, groupId)) {
       groupId = editorGroupsState.activeGroupId;
     }
@@ -1728,6 +1802,33 @@ async function openFile(path: string, txId?: string, targetGroupId?: string) {
   } else {
     activate(tab, groupId);
   }
+  return true;
+}
+
+async function openManagedPlan(path: string) {
+  const managed = managedPlanRelativePath(path);
+  const relative = managed ?? path;
+  closeOverlays();
+  const opened = await openFile(relative);
+  if (!opened) return;
+  split?.ensureEditorVisible();
+  if (!managed) {
+    focusGroupEditor(editorGroupsState.activeGroupId);
+    syncChatBounds();
+    return;
+  }
+  if (!activeTab?.planPreview || activeTab.path !== relative) {
+    noticeGentle(
+      "Could not open PLAN.md: protected preview did not become active.",
+    );
+    return;
+  }
+  const view = editorGroupViews.get(editorGroupsState.activeGroupId);
+  if (view) {
+    view.planPreview.scrollTop = 0;
+    view.planPreview.focus({ preventScroll: true });
+  }
+  syncChatBounds();
 }
 
 function insertText(text: string) {
@@ -2163,6 +2264,62 @@ async function renameExplorerFile(path: string) {
   }
 }
 
+function isActivePlanPath(path: string): boolean {
+  const activePath = planPanelState?.markdownPath?.replaceAll("\\", "/");
+  if (!activePath) return false;
+  const normalized = path.replaceAll("\\", "/");
+  return (
+    activePath === normalized ||
+    activePath.endsWith(`/${normalized}`) ||
+    normalized.endsWith(`/${activePath}`)
+  );
+}
+
+async function deleteManagedPlan(path: string) {
+  const relative = managedPlanRelativePath(path);
+  if (!relative) {
+    noticeGentle("Only managed plan files can be deleted this way.");
+    return;
+  }
+  if (isActivePlanPath(relative) && planPanelState?.sessionId) {
+    desktop.sendToChat("desktop/planAction", {
+      sessionId: planPanelState.sessionId,
+      action: "delete",
+    });
+    return;
+  }
+  const wasActive = isActivePlanPath(relative);
+  const tab = openTabForPath(relative);
+  const warning = managedPlanDeleteWarning(relative, {
+    active: wasActive,
+    running: wasActive && planPanelState?.running === true,
+    status: tab ? planMarkdownStatus(tab.model.getValue()) : undefined,
+  });
+  if (!warning) {
+    noticeGentle("Only managed plan files can be deleted this way.");
+    return;
+  }
+  const choice = await askGentle("Delete managed plan?", warning, [
+    { id: "cancel", label: "Cancel" },
+    { id: "delete", label: "Delete managed plan", primary: true },
+  ]);
+  if (choice !== "delete") return;
+  try {
+    await desktop.deleteFile(relative);
+    if (tab) await closeTabEverywhere(tab);
+    managedPlanPaths = managedPlanPaths.filter((item) => item !== relative);
+    syncPlanPanel(wasActive ? undefined : planPanelState);
+    await refreshManagedPlans(true);
+    await renderDir(".", tree, 0);
+    watchOpenDirs();
+    void refreshGit();
+  } catch (error) {
+    noticeGentle(
+      error instanceof Error ? error.message : "Could not delete managed plan.",
+    );
+  }
+}
+
 async function deleteExplorerFile(path: string) {
   const tab = openTabForPath(path);
   if (tab && tab.model.getAlternativeVersionId() !== tab.savedVersion) {
@@ -2218,19 +2375,26 @@ async function createExplorerFile(directory: string) {
 
 function openExplorerContextActions(path: string, isDirectory: boolean) {
   selectedExplorerDirectory = explorerDirectoryForEntry(path, isDirectory);
+  const managedPlan = !isDirectory && isManagedPlanPath(path);
   const choices: GentleChoice[] = isDirectory
     ? [
         { id: "create", label: "New File" },
         { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
         { id: "cancel", label: "Cancel" },
       ]
-    : [
-        { id: "create", label: "New File in Folder" },
-        { id: "rename", label: "Rename" },
-        { id: "delete", label: "Delete", primary: true },
-        { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
-        { id: "cancel", label: "Cancel" },
-      ];
+    : managedPlan
+      ? [
+          { id: "delete", label: "Delete managed plan", primary: true },
+          { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
+          { id: "cancel", label: "Cancel" },
+        ]
+      : [
+          { id: "create", label: "New File in Folder" },
+          { id: "rename", label: "Rename" },
+          { id: "delete", label: "Delete", primary: true },
+          { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
+          { id: "cancel", label: "Cancel" },
+        ];
   void askGentle(
     isDirectory ? "Folder actions" : "File actions",
     path,
@@ -2241,7 +2405,8 @@ function openExplorerContextActions(path: string, isDirectory: boolean) {
     } else if (action === "rename" && !isDirectory) {
       void renameExplorerFile(path);
     } else if (action === "delete" && !isDirectory) {
-      void deleteExplorerFile(path);
+      if (isManagedPlanPath(path)) void deleteManagedPlan(path);
+      else void deleteExplorerFile(path);
     } else if (action === "close-folder" && activeProjectId) {
       runShortcut("close-folder");
     }
@@ -2378,9 +2543,83 @@ const providerLabels: Record<string, string> = {
   deepseek: "DeepSeek",
   groq: "Groq",
   "openai-compatible": "OpenAI-compatible",
-  ollama: "Ollama",
+  ollama: "Ollama (legacy)",
+  llamarack: "LlamaRack / llama.cpp",
 };
 
+function cleanEntryTitle(title: string, device?: string): string {
+  let clean = title.replace(/ \(SSH: .+\)$/, "");
+  if (device && clean.endsWith(` (${device})`))
+    clean = clean.slice(0, -device.length - 3);
+  return clean.trim();
+}
+function deviceDisplayName(value?: string, fallback = "SSH"): string {
+  return value
+    ? modelDisplayName({ id: value, title: value, device: value })
+    : fallback;
+}
+function providerModelIdentity(
+  provider: ProviderInfo,
+  model: string,
+  deviceOverride?: string,
+): ModelIdentity {
+  const info = provider.modelInfo;
+  const title = cleanEntryTitle(provider.title, provider.originName);
+  const generic =
+    [
+      "Local",
+      "Local-OpenAI",
+      "local openai",
+      "Custom provider",
+      "OpenAI",
+      providerLabels[provider.provider],
+    ].includes(title) || /^local(?:[- ]openai)?$/i.test(title);
+  return {
+    ...info,
+    id: model,
+    title: generic || title === model ? info?.title : title,
+    device:
+      deviceOverride ??
+      info?.device ??
+      provider.originName ??
+      (provider.local ? "This PC" : undefined),
+    providerLabel: providerLabels[provider.provider] ?? provider.provider,
+    contextLength:
+      info?.contextLength ?? provider.modelOverrides?.[model]?.contextLength,
+    apiBase: provider.origin === "ssh" ? undefined : provider.apiBase,
+  };
+}
+function providerModelNames(
+  provider: ProviderInfo,
+  deviceOverride?: string,
+): string[] {
+  return modelDisplayNames(
+    provider.models.map((model) =>
+      providerModelIdentity(provider, model, deviceOverride),
+    ),
+  );
+}
+function chatModelIdentity(model: ChatModel): ModelIdentity {
+  const device = model.device ?? model.modelInfo?.device ?? model.originName;
+  return {
+    ...model.modelInfo,
+    id: model.modelInfo?.id ?? model.key ?? model.title,
+    displayName: model.displayName ?? model.modelInfo?.displayName,
+    title: /^local(?:[- ]openai)?$/i.test(
+      cleanEntryTitle(model.title, device),
+    )
+      ? undefined
+      : cleanEntryTitle(model.title, device).replace(/ \([^)]*\)$/, ""),
+    device,
+    providerLabel: providerLabels[model.provider] ?? model.provider,
+    contextLength: model.contextLength ?? model.modelInfo?.contextLength,
+    slot: model.slot ?? model.modelInfo?.slot,
+    replica: model.replica ?? model.modelInfo?.replica,
+    parallel: model.parallel ?? model.modelInfo?.parallel,
+    accelerator: model.accelerator ?? model.modelInfo?.accelerator,
+    apiBase: model.origin === "ssh" ? undefined : model.apiBase,
+  };
+}
 // Marked examples only: placeholder text, never defaults or logic.
 const modelPlaceholders: Record<string, string> = {
   openai: "Example: model-id-from-provider-docs",
@@ -2392,6 +2631,7 @@ const modelPlaceholders: Record<string, string> = {
   groq: "Example: model-id-from-provider-docs",
   "openai-compatible": "Example: my-model",
   ollama: "Leave empty to use every model on the server",
+  llamarack: "Leave empty to discover models from the server",
 };
 
 const tree = byId("tree");
@@ -2453,10 +2693,17 @@ function renderSettingsState() {
     const canOff = ["autocomplete", "embed", "imageDescription"].includes(
       select.dataset.role!,
     );
-    const qualify = (m: ChatModel) => {
-      // SSH models: clean name only, yellow grouping/icon elsewhere.
-      if (m.origin === "ssh")
-        return `${m.title.replace(/ \(SSH: .+\)$/, "")} · ${m.originName ?? "SSH"}`;
+    const displayNames = modelDisplayNames(
+      (role?.models ?? []).map(chatModelIdentity),
+    );
+    const qualify = (m: ChatModel, index: number) => {
+      const clean = displayNames[index];
+      if (m.origin === "ssh") {
+        const device = deviceDisplayName(
+          m.device ?? m.modelInfo?.device ?? m.originName,
+        );
+        return clean.includes(device) ? clean : `${clean} · ${device}`;
+      }
       const { kind } = modelLocation(
         m.provider,
         m.apiBase,
@@ -2473,8 +2720,9 @@ function renderSettingsState() {
             : kind === "local"
               ? "local"
               : (providerLabels[m.provider] ?? m.provider).toLowerCase();
-      const clean = m.title.replace(/ \([^)]*\)$/, "");
-      return where ? `${clean} · ${where}` : clean;
+      return where && !clean.toLowerCase().includes(where)
+        ? `${clean} · ${where}`
+        : clean;
     };
     setSelectOptions(select, [
       ...(canOff || (!role?.selected && role?.models.length)
@@ -2490,8 +2738,8 @@ function renderSettingsState() {
           ]
         : []),
       ...(role?.models.length
-        ? role.models.map((m) =>
-            Object.assign(element("option", "", qualify(m)), {
+        ? role.models.map((m, index) =>
+            Object.assign(element("option", "", qualify(m, index)), {
               value:
                 select.dataset.role === "imageDescription"
                   ? m.title
@@ -2515,54 +2763,31 @@ function renderSettingsState() {
   byId("compact-threshold-value").textContent = `${thresholdPercent}%`;
 }
 
-async function renderOllamaRow() {
-  const status = await desktop.ollamaStatus();
-  const { kind } = modelLocation("ollama", undefined, status.url);
-  const online = status.models !== null;
-  const row = byId("ollama-row");
-  const text = element("span", "provider-text");
-  text.append(
-    element(
-      "span",
-      "provider-name",
-      kind === "local" || !URL.canParse(status.url)
-        ? "Ollama"
-        : `Ollama on ${new URL(status.url).host}`,
-    ),
-    element(
-      "span",
-      "muted server-subline",
-      online
-        ? `${status.url} · ${status.models!.length} model${status.models!.length === 1 ? "" : "s"}`
-        : `${status.url} · ${(status as any).error ?? "nothing answers"}`,
-    ),
-  );
-  const state = element("span", `server-status ${online ? "" : "off"}`);
-  state.append(
-    element("span", "dot"),
-    element("span", "", online ? "Connected" : "Offline"),
-  );
-  const test = element("button", "button secondary small", "Test");
-  test.onclick = () => void renderOllamaRow();
-  const edit = element("button", "button secondary small", "Edit");
-  edit.onclick = () => {
-    const box = byId("ollama-edit");
-    box.hidden = !box.hidden;
-  };
-  row.className = `server-row pc-row ${online ? (kind === "local" ? "local" : "connected") : "offline"}`;
-  row.setAttribute("role", "group");
-  row.setAttribute("aria-label", `PC This PC, Ollama ${online ? "connected" : "offline"}`);
-  row.title = row.getAttribute("aria-label") ?? "";
-  row.replaceChildren(pcIcon(), text, state, test, edit);
-  let models = document.getElementById("ollama-models");
-  if (!models) {
-    models = element("div", "ollama-models");
-    models.id = "ollama-models";
-    row.after(models);
+const LEGACY_OLLAMA_STORAGE_KEY = "akho.legacyOllamaEnabled";
+let existingLegacyOllama = false;
+function legacyOllamaEnabled() {
+  try {
+    return localStorage.getItem(LEGACY_OLLAMA_STORAGE_KEY) === "true";
+  } catch {
+    return false;
   }
-  models.replaceChildren(
-    ...(online ? status.models!.map((name) => modelRowEl(name, "This PC")) : []),
-  );
+}
+function syncLegacyOllamaUi(legacy: boolean) {
+  const visible = legacy || existingLegacyOllama || legacyOllamaEnabled();
+  byId("ollama-edit").hidden = !visible;
+  const providerOption = byId<HTMLSelectElement>("provider-kind").querySelector<HTMLOptionElement>("option[value=ollama]");
+  if (providerOption) providerOption.hidden = providerOption.disabled = !visible;
+  const startOption = byId<HTMLSelectElement>("ssh-mode").querySelector<HTMLOptionElement>("option[value=start]");
+  if (startOption) startOption.hidden = startOption.disabled = !visible;
+  if (!visible) return;
+  wireOllamaParallel();
+  if (
+    !ollamaParallelDirty &&
+    !ollamaParallelSaveGate.saving &&
+    ollamaParallelLoadedScope === null
+  ) {
+    void loadOllamaParallel();
+  }
 }
 
 function applySettingsSearch(query: string) {
@@ -2584,6 +2809,7 @@ function leaveConfigTab() {
   if (!settingsMain.dataset.tab) return;
   desktop.setChatVisible(false);
   delete settingsMain.dataset.tab;
+  syncChatBounds();
   desktop.sendToChat("navigateTo", { path: "/" });
 }
 
@@ -2785,7 +3011,7 @@ async function syncSshApprovalNotices() {
     if (!provider.ssh) continue;
     const notice = sshApprovalNotice(
       provider.id,
-      provider.title,
+      scrubPlaceholderAliases(provider.title),
       provider.sshStatus,
     );
     if (notice) mcpNoticeStore.upsert(notice);
@@ -3284,16 +3510,46 @@ async function openFolderEntry(path: string) {
   }
 }
 
-async function refreshOllama() {
-  const status = await desktop.ollamaStatus();
-  const online = status.models !== null;
-  const host = URL.canParse(status.url) ? new URL(status.url).host : status.url;
+async function refreshWelcomeModels() {
   const box = byId("welcome-models");
-  if (!online) {
+  const info = await desktop.settings().catch(() => null);
+  const identities: ModelIdentity[] = [];
+  const seen = new Set<string>();
+  for (const provider of info?.providers ?? []) {
+    for (const model of provider.models) {
+      const identity = providerModelIdentity(provider, model);
+      const key = identity.id + "|" + (identity.device ?? "");
+      if (!seen.has(key)) {
+        seen.add(key);
+        identities.push(identity);
+      }
+    }
+  }
+  for (const model of info?.localInference?.models ?? []) {
+    const identity: ModelIdentity = {
+      ...info?.localInference?.modelInfo?.[model],
+      id: model,
+      device: "This PC",
+      providerLabel:
+        providerLabels[info?.localInference?.provider ?? ""] ??
+        info?.localInference?.provider,
+    };
+    const key = identity.id + "|" + identity.device;
+    if (!seen.has(key)) {
+      seen.add(key);
+      identities.push(identity);
+    }
+  }
+  const models = modelDisplayNames(identities);
+  if (!models.length) {
     box.replaceChildren(
-      element("p", "muted", `No Ollama server answers at ${status.url}.`),
+      element(
+        "p",
+        "muted",
+        "No model server models discovered yet. Connect LlamaRack / llama.cpp locally or via SSH in Settings.",
+      ),
       Object.assign(
-        element("button", "button secondary", "Set server address"),
+        element("button", "button secondary", "Open model servers"),
         {
           onclick: () => void openSettings(),
         },
@@ -3303,7 +3559,7 @@ async function refreshOllama() {
   }
   const list = element("ul", "model-list");
   list.append(
-    ...status.models!.map((name) => {
+    ...models.map((name) => {
       const item = element("li");
       item.append(element("span", "dot ok"), element("span", "", name));
       return item;
@@ -3313,7 +3569,7 @@ async function refreshOllama() {
     element(
       "p",
       "muted",
-      `Connected to ${host}. Pick a model in the chat composer.`,
+      "Discovered model servers. Pick a model in the chat composer.",
     ),
     list,
   );
@@ -3539,7 +3795,7 @@ async function switchProject(state: ProjectState) {
     document.title = "Continue";
     tree.replaceChildren();
     desktop.watchDirs([]);
-    await Promise.all([renderRecent(), refreshOllama()]);
+    await Promise.all([renderRecent(), refreshWelcomeModels()]);
     return;
   }
   const info = await desktop.info();
@@ -3562,6 +3818,7 @@ async function switchProject(state: ProjectState) {
 // The form is write-only for keys: blank keeps, a value rotates,
 // "Remove stored key" deletes. UI payloads carry hasKey only.
 let editingProvider: ProviderInfo | null = null;
+let editingModelIds = new Map<string, string>();
 
 // Per-model context/output override rows, one per listed model.
 // Blank means engine defaults. Values round-trip through
@@ -3581,7 +3838,8 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
   const listed = byId<HTMLInputElement>("provider-models")
     .value.split(",")
     .map((m) => m.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((m) => editingModelIds.get(m) ?? m);
   if (overrides) {
     // Editing a provider: its stored limits are the whole state.
     preservedOverrideRows = {};
@@ -3605,7 +3863,10 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
     preservedOverrideRows,
   );
   container.replaceChildren(
-    ...models.map((model) => {
+    ...models.map((model, index) => {
+      const display =
+        [...editingModelIds.entries()].find(([, id]) => id === model)?.[0] ??
+        scrubPlaceholderAliases(model);
       const row = element("div", "provider-model-override");
       row.dataset.overrideModel = model;
       const label = element(
@@ -3613,10 +3874,10 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
         "muted",
         model === "AUTODETECT"
           ? "Discovered models (AUTODETECT) limits (optional)"
-          : `${model} limits (optional)`,
+          : `${display} limits (optional)`,
       );
       const context = document.createElement("input");
-      context.id = `provider-model-context-${model.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      context.id = `provider-model-context-${index}`;
       context.name = context.id;
       context.autocomplete = "off";
       context.type = "number";
@@ -3625,9 +3886,9 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
       context.placeholder = "Context, e.g. 131072";
       context.dataset.overrideContext = "";
       context.value = values[model].contextLength;
-      context.setAttribute("aria-label", `${model} context length`);
+      context.setAttribute("aria-label", `${display} context length`);
       const max = document.createElement("input");
-      max.id = `provider-model-max-${model.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      max.id = `provider-model-max-${index}`;
       max.name = max.id;
       max.autocomplete = "off";
       max.type = "number";
@@ -3636,7 +3897,7 @@ function renderModelOverrideRows(overrides?: ProviderInfo["modelOverrides"]) {
       max.placeholder = "Max output, e.g. 32768";
       max.dataset.overrideMax = "";
       max.value = values[model].maxTokens;
-      max.setAttribute("aria-label", `${model} max output tokens`);
+      max.setAttribute("aria-label", `${display} max output tokens`);
       row.append(label, context, max);
       return row;
     }),
@@ -3661,6 +3922,7 @@ function readModelOverrides() {
 
 function resetProviderForm() {
   editingProvider = null;
+  editingModelIds = new Map();
   byId<HTMLFormElement>("provider-form").reset();
   clearModelOverrideRows();
   renderModelOverrideRows();
@@ -3671,7 +3933,7 @@ function resetProviderForm() {
   byId<HTMLInputElement>("provider-key").disabled = false;
   byId("provider-clear-key-label").hidden = true;
   const kind = byId<HTMLSelectElement>("provider-kind");
-  kind.value = "ollama";
+  kind.value = "llamarack";
   kind.dispatchEvent(new Event("change"));
 }
 
@@ -3681,7 +3943,7 @@ function startEditProvider(provider: ProviderInfo) {
   const kind = byId<HTMLSelectElement>("provider-kind");
   const ssh = provider.ssh;
   if (ssh) {
-    byId<HTMLInputElement>("ssh-name").value = provider.title;
+    byId<HTMLInputElement>("ssh-name").value = scrubPlaceholderAliases(provider.title);
     byId<HTMLSelectElement>("ssh-mode").value =
       ssh.mode === "managed" && ssh.startOllama ? "start" : ssh.mode;
     byId<HTMLInputElement>("ssh-local").value = String(ssh.localPort ?? "");
@@ -3702,9 +3964,15 @@ function startEditProvider(provider: ProviderInfo) {
       ? "openai-compatible"
       : provider.provider;
   kind.dispatchEvent(new Event("change"));
+  const displayModels = providerModelNames(provider).map((name) =>
+    name.replace(/,/g, " "),
+  );
+  editingModelIds = new Map(
+    displayModels.map((name, index) => [name, provider.models[index]]),
+  );
   byId<HTMLInputElement>("provider-models").value = ssh
     ? ""
-    : provider.models.join(", ");
+    : displayModels.join(", ");
   renderModelOverrideRows(provider.modelOverrides);
   byId<HTMLInputElement>("provider-base").value = provider.apiBase ?? "";
   const key = byId<HTMLInputElement>("provider-key");
@@ -3714,25 +3982,58 @@ function startEditProvider(provider: ProviderInfo) {
     : "sk-...";
   byId<HTMLInputElement>("provider-clear-key").checked = false;
   byId("provider-clear-key-label").hidden = !provider.hasKey;
-  byId("provider-add-summary").textContent = `Edit ${provider.title}`;
+  byId("provider-add-summary").textContent = `Edit ${scrubPlaceholderAliases(provider.title)}`;
   byId<HTMLDetailsElement>("provider-add").open = true;
   byId("provider-add").scrollIntoView({ block: "nearest" });
 }
 
-async function renderProviders() {
+async function renderProviders(duplicateCleanupDone = false) {
   const info = await desktop.settings();
+  if (!duplicateCleanupDone && info.duplicateLocalProviderIds?.length) {
+    let removed = false;
+    for (const id of info.duplicateLocalProviderIds) {
+      const result = await desktop.removeProvider(id).catch(() => null);
+      removed = removed || Boolean(result?.removed);
+    }
+    if (removed) return renderProviders(true);
+  }
   const sshHosts = await desktop.sshHosts().catch(() => null);
   if (sshHosts) {
-    const stale = info.providers.filter(
-      (provider) =>
-        provider.origin === "ssh" &&
-        !sshHosts.some(
-          (host) =>
-            host.connected &&
-            (host.host === provider.originName ||
-              host.ollamaUrl === provider.apiBase?.replace(/\/v1$/, "")),
-        ),
-    );
+    const stale = info.providers.filter((provider) => {
+      const legacy =
+        provider.models.some(isPlaceholderModelAlias) ||
+        /\bfleet[-_ ]?[a-z0-9]+\b/i.test(provider.title);
+      const replaced =
+        legacy &&
+        info.providers.some(
+          (other) =>
+            other !== provider &&
+            other.origin === provider.origin &&
+            other.originName === provider.originName &&
+            other.apiBase === provider.apiBase &&
+            other.models.length &&
+            !other.models.some(isPlaceholderModelAlias),
+        );
+      const endpointMatches = (host: (typeof sshHosts)[number]) =>
+        [host.inferenceUrl, host.ollamaUrl].some(
+          (url) =>
+            url &&
+            (url.replace(/\/+$/, "") ===
+              provider.apiBase?.replace(/\/+$/, "") ||
+              url.replace(/\/+$/, "") ===
+                provider.apiBase?.replace(/\/v1\/?$/, "")),
+        );
+      return (
+        replaced ||
+        (provider.origin === "ssh" &&
+          !sshHosts.some(
+            (host) =>
+              host.connected &&
+              (host.host === provider.originName || endpointMatches(host)) &&
+              (!host.inferenceUrl && !host.ollamaUrl || endpointMatches(host)),
+          ))
+      );
+    });
     if (stale.length) {
       for (const provider of stale) await desktop.removeProvider(provider.id);
       return renderProviders();
@@ -3745,20 +4046,29 @@ async function renderProviders() {
     devices.set(device, [...(devices.get(device) ?? []), provider]);
   }
   const deviceCards = [...devices.entries()].map(([device, models]) => {
-    const machine = sshHosts?.find(
-      (host) =>
+    const machine = sshHosts?.find((host) => {
+      const endpoint = (url?: string) =>
+        url?.replace(/\/v1\/?$/, "").replace(/\/+$/, "");
+      return (
         host.host === device ||
-        host.ollamaUrl === models[0]?.apiBase?.replace(/\/v1$/, ""),
-    );
+        host.displayName === device ||
+        [host.inferenceUrl, host.ollamaUrl].some(
+          (url) =>
+            url &&
+            models.some((model) => endpoint(url) === endpoint(model.apiBase)),
+        )
+      );
+    });
     const connected = Boolean(machine?.connected);
+    const deviceLabel = machine?.displayName ?? deviceDisplayName(device);
     const row = element("div", `provider ssh-server pc-row ${connected ? "connected" : "disconnected"}`);
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", `PC ${device}, SSH ${connected ? "connected" : "disconnected, no models"}`);
+    row.setAttribute("aria-label", `PC ${deviceLabel}, SSH ${connected ? "connected" : "disconnected, no models"}`);
     row.title = row.getAttribute("aria-label") ?? "";
     row.dataset.deviceTone = connected ? "connected" : "disconnected";
     const text = element("div", "provider-text");
     text.append(
-      element("span", "provider-name", device),
+      element("span", "provider-name", deviceLabel),
       element(
         "span",
         "muted server-subline",
@@ -3781,50 +4091,47 @@ async function renderProviders() {
     );
     toggle.onclick = async () => {
       toggle.disabled = true;
-      try {
-        if (machine) {
-          const result = await desktop.connectSsh(machine.host, connected, {
-            user: machine.user,
-            sshPort: machine.sshPort,
-            remotePort: machine.remotePort,
-          });
-          if (!connected && !result.connected) {
-            const subline = text.querySelector(".server-subline");
-            if (subline) {
-              subline.textContent =
-                result.error ??
-                result.message ??
-                `${machine.host} did not connect.`;
-            }
-            toggle.disabled = false;
-            return;
-          }
-          if (!result.connected) {
-            for (const model of models) await desktop.removeProvider(model.id);
-          }
-          if (result.connected) {
-            await desktop.saveProvider({
-              title: device,
-              ssh: {
-                mode: "managed",
-                host: machine.host,
-                user: machine.user,
-                sshPort: machine.sshPort,
-                remotePort: machine.remotePort ?? 11434,
-                autoConnect: false,
-              },
-            });
-          }
-        }
-      } catch (error) {
-        const subline = text.querySelector(".server-subline");
+      const subline = text.querySelector(".server-subline");
+      if (subline) {
+        subline.textContent = connected
+          ? "SSH disconnecting"
+          : "SSH connecting";
+      }
+      toggle.textContent = connected ? "Disconnecting" : "Connecting";
+      const result = await toggleSshMachine(desktop, {
+        host: machine?.host ?? device,
+        label: deviceLabel,
+        connected,
+        user: machine?.user,
+        sshPort: machine?.sshPort,
+        provider: machine?.provider,
+        remotePort: machine?.remotePort,
+      }).catch((error) => {
         if (subline) {
-          subline.textContent = String(
-            (error as Error)?.message ?? error,
+          subline.textContent = scrubPlaceholderAliases(
+            String((error as Error)?.message ?? error),
           );
         }
         toggle.disabled = false;
+        toggle.textContent = connected ? "Disconnect" : "Connect";
+        return null;
+      });
+      if (!result) return;
+      if (result.approvalUrl) {
+        if (subline) {
+          subline.textContent = `Tailscale check approval needed for ${deviceLabel}: `;
+          const link = element("a", "", result.approvalUrl);
+          link.href = result.approvalUrl;
+          link.target = "_blank";
+          link.rel = "noreferrer";
+          subline.append(link, " Approve it, then click Connect again.");
+        }
+        toggle.disabled = false;
+        toggle.textContent = "Connect";
         return;
+      }
+      if (!result.connected) {
+        for (const model of models) await desktop.removeProvider(model.id);
       }
       await renderProviders();
     };
@@ -3833,13 +4140,19 @@ async function renderProviders() {
       for (const model of models) await desktop.removeProvider(model.id);
       await renderProviders();
     };
-    toggle.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${device}`);
+    toggle.setAttribute("aria-label", `${connected ? "Disconnect" : "Connect"} ${deviceLabel}`);
     toggle.title = toggle.getAttribute("aria-label") ?? "";
     row.append(pcIcon(), text, status, toggle, remove);
     return [
       row,
       ...(connected
-        ? models.flatMap((m) => m.models.map((name) => modelRowEl(name, device)))
+        ? modelDisplayNames(
+            models.flatMap((provider) =>
+              provider.models.map((model) =>
+                providerModelIdentity(provider, model, deviceLabel),
+              ),
+            ),
+          ).map((name) => modelRowEl(name, deviceLabel))
         : []),
     ];
   }).flat();
@@ -3851,22 +4164,40 @@ async function renderProviders() {
       .filter((provider) => provider.origin !== "ssh")
       .flatMap((provider) => {
         const { ssh, sshStatus } = provider;
+        const ownModels = providerModelNames(provider);
+        const displayModels = ownModels.length
+          ? ownModels
+          : provider.local && info.localInference?.models?.length
+            ? modelDisplayNames(
+                info.localInference.models.map((model) => ({
+                  ...info.localInference?.modelInfo?.[model],
+                  id: model,
+                  device: "This PC",
+                  providerLabel:
+                    providerLabels[info.localInference?.provider ?? ""] ??
+                    info.localInference?.provider,
+                })),
+              )
+            : ownModels;
         const row = element("div", ssh ? "provider ssh-server" : "provider");
         const text = element("div", "provider-text");
         text.append(
           element(
             "span",
             "provider-name",
-            provider.title &&
-              !["OpenAI", "Custom provider"].includes(provider.title)
-              ? provider.title
-              : (providerLabels[
-                  provider.apiBase && provider.provider === "openai"
-                    ? "openai-compatible"
-                    : provider.provider
-                ] ?? provider.title),
+            dedupeLocalTitle(
+              provider.title &&
+                !["OpenAI", "Custom provider"].includes(provider.title)
+                ? provider.title
+                : (providerLabels[
+                    provider.apiBase && provider.provider === "openai"
+                      ? "openai-compatible"
+                      : provider.provider
+                  ] ?? provider.title),
+              providerLabels[provider.provider] ?? provider.provider,
+            ),
           ),
-          element("span", "muted", provider.models.join(", ")),
+          element("span", "muted", displayModels.join(", ")),
         );
         const key = element("span", "", "");
         const edit = element("button", "button secondary small", "Edit");
@@ -3892,10 +4223,13 @@ async function renderProviders() {
         }
         const subline = text.lastElementChild as HTMLElement;
         subline.className = "muted server-subline";
+        const effectiveHasKey =
+          provider.hasKey ||
+          Boolean(provider.local && info.localInference?.hasKey);
         subline.textContent =
-          provider.provider === "ollama"
-            ? `${provider.apiBase ?? host} · ${provider.models.join(", ") || "autodetect models"}`
-            : `${host} · ${provider.models.join(", ")} · ${
+          provider.provider === "ollama" || provider.provider === "llamarack"
+            ? `${formatEndpointDisplay(provider.apiBase) || host} · ${displayModels.join(", ") || "autodetect models"}`
+            : `${host} · ${displayModels.join(", ")} · ${
                 provider.hasKey
                   ? info.canStoreKeys
                     ? "key in system keychain"
@@ -3907,9 +4241,9 @@ async function renderProviders() {
         // Cloud rows are not probed until Test is pressed: no fake green.
         dot.style.background = "var(--faint)";
         key.textContent =
-          provider.provider === "ollama"
+          provider.provider === "ollama" || provider.provider === "llamarack"
             ? "Checking…"
-            : provider.hasKey
+            : effectiveHasKey
               ? "Not tested"
               : "No key";
         status.append(dot, key);
@@ -3921,10 +4255,10 @@ async function renderProviders() {
             dot.style.background = result.ok
               ? "var(--success)"
               : "var(--error)";
-            key.textContent = result.detail;
+            key.textContent = scrubPlaceholderAliases(result.detail);
           } catch (error) {
             dot.style.background = "var(--error)";
-            key.textContent = String(error);
+            key.textContent = scrubPlaceholderAliases(String(error));
           } finally {
             test.disabled = false;
           }
@@ -3932,14 +4266,19 @@ async function renderProviders() {
         const kind =
           ssh || provider.origin === "ssh"
             ? "ssh"
-            : modelLocation(provider.provider, provider.apiBase, info.ollamaUrl)
-                .kind;
+            : provider.local
+              ? "local"
+              : modelLocation(
+                  provider.provider,
+                  provider.apiBase,
+                  info.ollamaUrl,
+                ).kind;
         if (ssh) {
           const port = sshStatus?.port ?? ssh.localPort;
           subline.textContent =
             ssh.mode === "existing"
               ? `Existing tunnel · 127.0.0.1:${port}`
-              : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${ssh.host}:${ssh.remotePort}`;
+              : `${ssh.startOllama ? "Start Ollama" : "Tunnel only"} · ${port ? `127.0.0.1:${port}` : "Automatic"} → ${deviceDisplayName(ssh.host)}:${ssh.remotePort}`;
           key.textContent = sshStatusDetail(sshStatus);
           status.setAttribute("role", "status");
           dot.style.background =
@@ -3961,18 +4300,35 @@ async function renderProviders() {
                 ? "Offline"
                 : `Connected · ${result.models.length} model${result.models.length === 1 ? "" : "s"}`;
           });
+        } else if (provider.provider === "llamarack") {
+          void desktop
+            .testProvider(provider.id)
+            .then((result) => {
+              status.classList.toggle("off", !result.ok);
+              dot.style.background = result.ok
+                ? "var(--success)"
+                : "var(--error)";
+              key.textContent = scrubPlaceholderAliases(result.detail);
+            })
+            .catch((error) => {
+              status.classList.add("off");
+              dot.style.background = "var(--error)";
+              key.textContent = scrubPlaceholderAliases(
+                String((error as Error)?.message ?? error),
+              );
+            });
         }
         subline.title = subline.textContent ?? "";
         const isPc = Boolean(ssh);
         if (isPc) {
           row.className = `provider ssh-server pc-row ${sshStatus?.state === "connected" ? "connected" : sshStatus?.state === "offline" || sshStatus?.state === "failed" ? "offline" : "disconnected"}`;
           row.setAttribute("role", "group");
-          row.setAttribute("aria-label", `PC ${provider.title}, SSH ${sshStatus?.state ?? "disconnected, no models"}`);
+          row.setAttribute("aria-label", `PC ${scrubPlaceholderAliases(provider.title)}, SSH ${sshStatus?.state ?? "disconnected, no models"}`);
           row.title = row.getAttribute("aria-label") ?? "";
           row.append(pcIcon(), text);
         } else {
           row.classList.add("model-row");
-          row.setAttribute("aria-label", `Model ${provider.models.join(", ")} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
+          row.setAttribute("aria-label", `Model ${displayModels.join(", ") || "autodetect models"} on ${kind === "cloud" || kind === "remote" ? "Cloud" : "This PC"}`);
           row.title = row.getAttribute("aria-label") ?? "";
           row.append(modelIcon(), text);
         }
@@ -3986,13 +4342,15 @@ async function renderProviders() {
           );
           toggle.onclick = async () => {
             toggle.disabled = true;
+            toggle.textContent = running ? "Disconnecting" : "Connecting";
             try {
               await desktop.setSshConnected(provider.id, !running);
             } catch (error) {
-              status.textContent = String(
-                (error as Error)?.message ?? error,
+              status.textContent = scrubPlaceholderAliases(
+                String((error as Error)?.message ?? error),
               );
               toggle.disabled = false;
+              toggle.textContent = sshToggleLabel(sshStatus);
               return;
             }
             await renderProviders();
@@ -4007,7 +4365,7 @@ async function renderProviders() {
           return [
             group === "cloud"
               ? pcRowEl("Cloud", "Hosted models", "cloud")
-              : pcRowEl("This PC", "Local, connected", "local"),
+              : pcRowEl("This PC", "Local", "local"),
             row,
           ];
         }
@@ -4028,20 +4386,22 @@ async function renderProviders() {
           element(
             "p",
             "hint",
-            "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels remote Ollama on loopback only. Add a machine with Ollama via SSH above.",
+            "SSH machines from your SSH config and saved machines. Disconnected machines publish no models. Connect tunnels the remote LlamaRack / llama.cpp inference server on loopback only. Add a machine with SSH machine above.",
           ),
           ...unregisteredHosts.flatMap((sshHost) => {
+            const hostLabel =
+              sshHost.displayName ?? deviceDisplayName(sshHost.host);
             const row = element("div", `provider ssh-server pc-row ${sshHost.connected ? "connected" : "disconnected"}`);
             row.setAttribute("role", "group");
-            row.setAttribute("aria-label", `PC ${sshHost.host}, SSH ${sshHost.connected ? "connected" : "disconnected, no models"}`);
+            row.setAttribute("aria-label", `PC ${hostLabel}, SSH ${sshHost.connected ? "connected" : "disconnected, no models"}`);
             row.title = row.getAttribute("aria-label") ?? "";
             row.dataset.deviceTone = sshHost.connected ? "connected" : "disconnected";
             const label = element(
               "span",
               "",
               sshHost.connected
-                ? `${sshHost.host} · SSH connected · ${sshHost.models.length} models`
-                : `${sshHost.host} · SSH disconnected · 0 models`,
+                ? `${hostLabel} · SSH connected · ${sshHost.models.length} models`
+                : `${hostLabel} · SSH disconnected · 0 models`,
             );
             const toggle = element(
               "button",
@@ -4050,58 +4410,56 @@ async function renderProviders() {
             );
             toggle.onclick = async () => {
               toggle.disabled = true;
-              try {
-                const result = await desktop.connectSsh(
-                  sshHost.host,
-                  sshHost.connected,
-                  {
-                    user: sshHost.user,
-                    sshPort: sshHost.sshPort,
-                    remotePort: sshHost.remotePort,
-                  },
-                );
-                if (result.approvalUrl) {
-                  label.textContent = `Tailscale check approval needed for ${sshHost.host}: `;
-                  const link = element("a", "", result.approvalUrl);
-                  link.href = result.approvalUrl;
-                  link.target = "_blank";
-                  link.rel = "noreferrer";
-                  label.append(link, " Approve it, then click Connect again.");
-                  toggle.disabled = false;
-                  return;
-                }
-                if (!sshHost.connected && !result.connected) {
-                  label.textContent = `${sshHost.host} \u00b7 ${result.error ?? result.message ?? "did not connect."}`;
-                  toggle.disabled = false;
-                  return;
-                }
-                if (result.connected && result.ollamaUrl) {
-                  await desktop.saveProvider({
-                    title: sshHost.host,
-                    ssh: {
-                      mode: "managed",
-                      host: sshHost.host,
-                      user: sshHost.user,
-                      sshPort: sshHost.sshPort,
-                      remotePort: sshHost.remotePort ?? 11434,
-                      autoConnect: false,
-                    },
-                  });
-                }
-              } catch (error) {
-                label.textContent = `${sshHost.host} · ${String((error as Error)?.message ?? error)}`;
+              toggle.textContent = sshHost.connected
+                ? "Disconnecting"
+                : "Connecting";
+              label.textContent = `${hostLabel} · SSH ${sshHost.connected ? "disconnecting" : "connecting"} · ${providerLabels[sshHost.provider ?? ""] ?? sshHost.provider ?? "model server"} port ${sshHost.remotePort ?? 8888}`;
+              const result = await toggleSshMachine(desktop, {
+                host: sshHost.host,
+                label: hostLabel,
+                connected: sshHost.connected,
+                user: sshHost.user,
+                sshPort: sshHost.sshPort,
+                provider: sshHost.provider,
+                remotePort: sshHost.remotePort,
+              }).catch((error) => {
+                label.textContent = `${hostLabel} · ${scrubPlaceholderAliases(String((error as Error)?.message ?? error))}`;
                 toggle.disabled = false;
+                toggle.textContent = sshHost.connected
+                  ? "Disconnect"
+                  : "Connect";
+                return null;
+              });
+              if (!result) return;
+              if (result.approvalUrl) {
+                label.textContent = `Tailscale check approval needed for ${hostLabel}: `;
+                const link = element("a", "", result.approvalUrl);
+                link.href = result.approvalUrl;
+                link.target = "_blank";
+                link.rel = "noreferrer";
+                label.append(link, " Approve it, then click Connect again.");
+                toggle.disabled = false;
+                toggle.textContent = "Connect";
                 return;
               }
               await renderProviders();
             };
-            toggle.setAttribute("aria-label", `${sshHost.connected ? "Disconnect" : "Connect"} ${sshHost.host}`);
+            toggle.setAttribute("aria-label", `${sshHost.connected ? "Disconnect" : "Connect"} ${hostLabel}`);
             toggle.title = toggle.getAttribute("aria-label") ?? "";
             row.append(pcIcon(), label, toggle);
             return [
               row,
               ...(sshHost.connected
-                ? sshHost.models.map((name: string) => modelRowEl(name, sshHost.host))
+                ? modelDisplayNames(
+                    sshHost.models.map((name: string) => ({
+                      ...sshHost.modelInfo?.[name],
+                      id: name,
+                      device: hostLabel,
+                      providerLabel:
+                        providerLabels[sshHost.provider ?? ""] ??
+                        sshHost.provider,
+                    })),
+                  ).map((name) => modelRowEl(name, hostLabel))
                 : []),
             ];
           }),
@@ -4126,13 +4484,11 @@ async function renderProviders() {
   await renderPlaintextSecrets(info.canStoreKeys);
   // Providers persist in app settings, the source of truth.
   byId<HTMLDetailsElement>("provider-add").hidden = false;
-  byId("ollama-row").hidden = info.providers.some(
-    (provider) =>
-      provider.provider === "ollama" &&
-      !provider.ssh &&
-      provider.apiBase?.toLowerCase() ===
-        info.ollamaUrl.replace(/\/+$/, "").toLowerCase(),
-  );
+  existingLegacyOllama =
+    info.providers.some((provider) => provider.provider === "ollama") ||
+    Boolean(info.ollamaUrl) ||
+    byId<HTMLSelectElement>("provider-kind").value === "ollama";
+  syncLegacyOllamaUi(existingLegacyOllama);
   const addServer = byId<HTMLButtonElement>("server-add");
   addServer.disabled = false;
   addServer.title = "";
@@ -4264,13 +4620,10 @@ async function openSettings(
     button.focus();
   }
   renderSettingsState();
-  wireOllamaParallel();
-  if (!ollamaParallelDirty && !ollamaParallelSaveGate.saving) {
-    void loadOllamaParallel();
-  }
-  void renderOllamaRow();
   const info = await renderProviders();
-  byId<HTMLInputElement>("ollama-url").value = info.ollamaUrl;
+  if (info.ollamaUrl) {
+    byId<HTMLInputElement>("ollama-url").value = info.ollamaUrl;
+  }
   byId("ollama-result").replaceChildren();
   byId("settings-config-path").textContent = info.configPath;
   renderSavedLine();
@@ -4289,7 +4642,7 @@ function showOllamaResult(result: { url: string; models: string[] | null }) {
   const box = byId("ollama-result");
   box.className = `result ${result.models ? "ok" : "off"}`;
   box.textContent = result.models
-    ? `Reached ${result.url}: ${result.models.length} model${result.models.length === 1 ? "" : "s"} (${result.models.slice(0, 4).join(", ")}${result.models.length > 4 ? ", ..." : ""})`
+    ? `Reached ${result.url}: ${result.models.length} model${result.models.length === 1 ? "" : "s"} (${modelDisplayNames(result.models.slice(0, 4).map((id) => ({ id }))).join(", ")}${result.models.length > 4 ? ", ..." : ""})`
     : `Nothing answers at ${result.url}.`;
 }
 
@@ -4413,8 +4766,7 @@ async function saveOllamaParallel() {
     box.textContent = ollamaParallelSaveStatus(result) +
       (unchanged ? "" : " Newer edits are unsaved.");
     try {
-      await refreshOllama();
-      await renderOllamaRow();
+      await refreshWelcomeModels();
     } catch (error) {
       box.className = "result off";
       box.textContent += ` Status refresh failed: ${String((error as Error)?.message ?? error).replace(/^(Error:\s*)+/, "")}.`;
@@ -4433,7 +4785,24 @@ async function saveOllamaParallel() {
 }
 
 function wireSettings() {
-  wireOllamaParallel();
+  const legacyToggle = byId<HTMLInputElement>("legacy-ollama-enabled");
+  legacyToggle.checked = legacyOllamaEnabled();
+  legacyToggle.onchange = () => {
+    try {
+      localStorage.setItem(LEGACY_OLLAMA_STORAGE_KEY, String(legacyToggle.checked));
+    } catch {}
+    if (!legacyToggle.checked && !existingLegacyOllama) {
+      const kindSelect = byId<HTMLSelectElement>("provider-kind");
+      if (kindSelect.value === "ollama") {
+        kindSelect.value = "llamarack";
+        kindSelect.dispatchEvent(new Event("change"));
+      }
+      const modeSelect = byId<HTMLSelectElement>("ssh-mode");
+      if (modeSelect.value === "start") modeSelect.value = "managed";
+    }
+    syncLegacyOllamaUi(existingLegacyOllama);
+  };
+  syncLegacyOllamaUi(existingLegacyOllama);
   desktop.onSshStatus(() => {
     void syncSshApprovalNotices();
     if (!byId("settings").hidden) void renderProviders();
@@ -4452,8 +4821,7 @@ function wireSettings() {
       byId("ollama-result").textContent = String(error);
       return;
     }
-    await refreshOllama();
-    await renderOllamaRow();
+    await refreshWelcomeModels();
     await renderProviders();
   };
   const kind = byId<HTMLSelectElement>("provider-kind");
@@ -4483,7 +4851,7 @@ function wireSettings() {
       : "Defaults to SSH host";
     if (!fields.disabled) {
       byId("provider-submit").textContent = start
-        ? "Save & start Ollama"
+        ? "Save & start Ollama (legacy)"
         : "Save & connect";
     }
     const localRoute = auto
@@ -4499,7 +4867,7 @@ function wireSettings() {
         ? `${localRoute} · Start and stop this tunnel yourself.`
         : `${localRoute} → ${host.value.trim() || "SSH host"}:${remote.value || "port"}` +
           (start
-            ? " · Runs ollama serve on the remote machine for this SSH session."
+            ? " · Legacy explicit: runs ollama serve on the remote machine for this SSH session."
             : "");
   };
   fields.oninput = syncSsh;
@@ -4517,23 +4885,23 @@ function wireSettings() {
       remotePort: remote.valueAsNumber,
       localPort: local.disabled ? undefined : local.valueAsNumber,
       autoConnect: false,
+      provider: mode.value === "start" ? "ollama" : "llamarack",
       startOllama: mode.value === "start",
     };
   };
   const syncKind = () => {
     const ssh = kind.value === "ssh";
-    const ollama = kind.value === "ollama" || ssh;
-    const connection = ssh ? "ssh" : ollama ? "local" : "cloud";
+    const localServer =
+      kind.value === "ollama" || kind.value === "llamarack" || ssh;
+    const connection = ssh ? "ssh" : localServer ? "local" : "cloud";
     for (const button of buttons) {
       const selected = button.dataset.connection === connection;
       button.setAttribute("aria-pressed", String(selected));
       button.disabled = Boolean(editingProvider) && !selected;
     }
-    byId("provider-kind-label").hidden = ollama;
+    byId("provider-kind-label").hidden = ssh;
     byId("provider-key-label").hidden = byId("provider-base-label").hidden =
       ssh;
-    // SSH names are discovered only after connect, never typed or
-    // stored in Settings. Override rows still allow explicit limits.
     byId("provider-models-label").hidden = ssh;
     if (ssh) models.value = "";
     fields.disabled = fields.hidden = !ssh;
@@ -4542,17 +4910,29 @@ function wireSettings() {
       byId("provider-submit").textContent = editingProvider
         ? "Save changes"
         : "Connect";
-    models.placeholder = modelPlaceholders[ollama ? "ollama" : kind.value];
+    models.placeholder =
+      modelPlaceholders[kind.value] ?? modelPlaceholders["openai-compatible"];
     base.required =
       kind.value === "ollama" || kind.value === "openai-compatible";
-    base.placeholder = ollama
-      ? "http://localhost:11435"
-      : "https://api.example.com/v1";
+    base.placeholder =
+      kind.value === "llamarack"
+        ? "Leave empty for the backend local LlamaRack / llama.cpp server"
+        : kind.value === "ollama"
+          ? "Backend-reachable Ollama endpoint, e.g. http://host:11434"
+          : "https://api.example.com/v1";
+    byId<HTMLInputElement>("provider-key").placeholder =
+      kind.value === "llamarack"
+        ? "Leave blank to use the backend secret if configured"
+        : "sk-...";
     byId("provider-base-label").querySelector(".muted")!.textContent =
-      base.required ? "required" : "optional";
-    byId("provider-models-label").querySelector(".muted")!.textContent = ollama
-      ? "optional, comma separated"
-      : "comma separated";
+      kind.value === "llamarack"
+        ? "optional, backend local server if empty"
+        : base.required
+          ? "required"
+          : "optional";
+    byId("provider-models-label").querySelector(".muted")!.textContent =
+      localServer ? "optional, comma separated" : "comma separated";
+    syncLegacyOllamaUi(kind.value === "ollama");
   };
   for (const button of buttons) {
     const connection = button.dataset.connection as keyof typeof modelIcons;
@@ -4561,7 +4941,7 @@ function wireSettings() {
       if (button.getAttribute("aria-pressed") === "true") return;
       kind.value =
         connection === "local"
-          ? "ollama"
+          ? "llamarack"
           : connection === "ssh"
             ? "ssh"
             : "openai";
@@ -4598,7 +4978,7 @@ function wireSettings() {
       saveResult = await desktop.saveProvider({
         ...(editingProvider ? { id: editingProvider.id } : {}),
         provider: ssh
-          ? "ollama"
+          ? (ssh.mode === "managed" ? (ssh.provider ?? "llamarack") : "llamarack")
           : kind.value === "openai-compatible"
             ? "openai"
             : kind.value,
@@ -4608,7 +4988,12 @@ function wireSettings() {
           : (editingProvider?.title ?? providerLabels[kind.value]),
         ssh,
         connect: event.submitter !== null,
-        models: ssh ? [] : models.value.split(","),
+        models: ssh
+          ? []
+          : models.value
+              .split(",")
+              .map((m: string) => editingModelIds.get(m.trim()) ?? m.trim()),
+        modelInfo: editingProvider?.modelInfo,
         modelOverrides: readModelOverrides() ?? {},
         apiKey: ssh ? undefined : byId<HTMLInputElement>("provider-key").value,
         apiBase: ssh ? undefined : base.value,
@@ -4658,6 +5043,7 @@ let gitCommitText: string | undefined;
 let gitBusy = false;
 let gitMessage = "";
 let gitVisible = false;
+let gitShowManagedPlans = false;
 let gitModels:
   | { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }
   | undefined;
@@ -4665,7 +5051,7 @@ let gitRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 function renderGit() {
   const badge = byId("git-badge");
-  const count = gitBadgeCount(gitState);
+  const count = gitBadgeCount(gitState, gitShowManagedPlans);
   badge.hidden = count === 0;
   badge.textContent = String(count);
   badge.parentElement?.parentElement?.setAttribute(
@@ -4692,6 +5078,12 @@ function renderGit() {
       openDiff: openGitDiff,
       closeDiff: closeGitDiff,
       refresh: refreshGit,
+      showManagedPlans: gitShowManagedPlans,
+      onToggleManagedPlans: (show) => {
+        gitShowManagedPlans = show;
+        renderGit();
+      },
+      deleteManagedPlan,
     },
   );
   syncChatBounds();
@@ -4900,6 +5292,8 @@ function showPanel(next: PanelTab | null) {
     void refreshLogs(true);
   } else if (next === "problems") {
     renderProblems();
+  } else if (next === "plan-execution") {
+    void refreshManagedPlans(true);
   }
 }
 
@@ -4912,35 +5306,208 @@ function showLogs() {
   showPanel("logs");
 }
 
-async function refreshLogs(scrollToEnd = false) {
-  const output = byId<HTMLPreElement>("logs-output");
-  const text = (await desktop.readLogs()) || "No log entries yet.";
+let logsRawText = "";
+let logsClearedText: string | null = null;
+let logsPaused = false;
+let logsFiltered: LogEntry[] = [];
+
+function visibleLogText(): string {
+  if (logsClearedText === null) return logsRawText;
+  return logsRawText.startsWith(logsClearedText)
+    ? logsRawText.slice(logsClearedText.length)
+    : logsRawText;
+}
+
+function renderLogs(scrollToEnd = false) {
+  const output = byId<HTMLDivElement>("logs-output");
   const atEnd =
     scrollToEnd ||
     output.scrollTop + output.clientHeight >= output.scrollHeight - 40;
-  if (output.dataset.rawText !== text) {
-    output.dataset.rawText = text;
+  const entries = parseLogEntries(visibleLogText());
+  const sourceSelect = byId<HTMLSelectElement>("logs-source");
+  const sources = logSources(entries);
+  const sourceKey = sources.join("\n");
+  if (sourceSelect.dataset.sources !== sourceKey) {
+    const selected = sourceSelect.value || "all";
+    sourceSelect.dataset.sources = sourceKey;
+    sourceSelect.replaceChildren(
+      ...["all", ...sources].map((source) => {
+        const option = document.createElement("option");
+        option.value = source;
+        option.textContent = source === "all" ? "All sources" : source;
+        return option;
+      }),
+    );
+    sourceSelect.value = sources.includes(selected) ? selected : "all";
+  }
+  logsFiltered = filterLogEntries(entries, {
+    query: byId<HTMLInputElement>("logs-search").value,
+    severity: byId<HTMLSelectElement>("logs-severity").value as
+      | LogSeverity
+      | "all",
+    source: sourceSelect.value,
+  });
+  const notes = [
+    logsPaused ? "paused" : "",
+    logsClearedText !== null ? "cleared entries hidden" : "",
+  ].filter(Boolean);
+  byId("logs-count").textContent =
+    `${logsFiltered.length} of ${entries.length} entries` +
+    (notes.length ? ` (${notes.join(", ")})` : "");
+  if (!logsFiltered.length) {
     output.replaceChildren(
-      ...text.split("\n").flatMap((line, index, lines) => [
-        ...logSegments(line).map((segment) => {
-          const span = element("span", segment.className, segment.text);
-          return span;
-        }),
-        ...(index < lines.length - 1 ? [document.createTextNode("\n")] : []),
-      ]),
+      element(
+        "p",
+        "muted logs-empty",
+        entries.length
+          ? "No log entries match the current filters."
+          : "No log entries yet.",
+      ),
+    );
+  } else {
+    output.replaceChildren(
+      ...logsFiltered.map((entry) => {
+        const row = element("div", `log-row log-row-${entry.severity}`);
+        const summary = element("span", "log-summary");
+        summary.append(
+          ...logSegments(entry.summary).map((segment) =>
+            element("span", segment.className, segment.text),
+          ),
+        );
+        row.append(
+          element(
+            "span",
+            `log-severity log-severity-${entry.severity}`,
+            entry.severity.toUpperCase(),
+          ),
+          element("span", "log-source-name", entry.source),
+          summary,
+        );
+        if (entry.count > 1) {
+          const badge = element("span", "log-count", `x${entry.count}`);
+          badge.title = `Repeated ${entry.count} times`;
+          badge.setAttribute(
+            "aria-label",
+            `Repeated ${entry.count} times`,
+          );
+          row.append(badge);
+        }
+        if (entry.detail || entry.raw.trim().startsWith("{")) {
+          const details = element("details", "log-raw");
+          details.append(
+            element("summary", "", "Raw"),
+            element("pre", "", entry.raw),
+          );
+          row.append(details);
+        }
+        return row;
+      }),
     );
   }
-  if (atEnd) {
-    output.scrollTop = output.scrollHeight;
+  if (atEnd) output.scrollTop = output.scrollHeight;
+}
+
+async function refreshLogs(scrollToEnd = false) {
+  if (logsPaused) {
+    renderLogs(scrollToEnd);
+    return;
   }
+  const text = (await desktop.readLogs()) || "";
+  const changed = text !== logsRawText;
+  logsRawText = text;
+  if (changed || scrollToEnd) renderLogs(scrollToEnd);
+}
+
+function saveFilteredLogs() {
+  if (!logsFiltered.length) {
+    noticeGentle("No filtered log entries to save.");
+    return;
+  }
+  const url = URL.createObjectURL(
+    new Blob([formatLogEntries(logsFiltered)], { type: "text/plain" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "akho-logs-filtered.txt";
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 let planPanelState: PlanPanelState | undefined;
+let lastPlanMarkdownPath: string | undefined;
+let managedPlanPaths: string[] = [];
+let managedPlansProjectId: string | null | undefined;
+let managedPlansLoading = false;
+
+async function closeDeletedPlanTab(path: string) {
+  const relative = managedPlanRelativePath(path);
+  if (!relative) return;
+  const tab = openTabForPath(relative);
+  if (!tab?.planPreview) return;
+  try {
+    await desktop.read(relative);
+  } catch {
+    await closeTabEverywhere(tab);
+  }
+}
+
+async function refreshManagedPlans(force = false) {
+  const projectId = activeProjectId;
+  if (!projectId) {
+    managedPlanPaths = [];
+    managedPlansProjectId = null;
+    return;
+  }
+  if (managedPlansLoading) return;
+  if (!force && managedPlansProjectId === projectId) return;
+  managedPlansLoading = true;
+  try {
+    const entries = await desktop.list(".continue/plans");
+    const candidates = entries
+      .filter(
+        (entry) =>
+          entry.isDir &&
+          !entry.name.includes("/") &&
+          !entry.name.includes("\\"),
+      )
+      .map((entry) => `.continue/plans/${entry.name}/PLAN.md`)
+      .filter(isManagedPlanPath);
+    const existing = await Promise.all(
+      candidates.map(async (candidate) => {
+        const dir = candidate.slice(0, -"/PLAN.md".length);
+        const files = await desktop.list(dir).catch(() => []);
+        return files.some((entry) => !entry.isDir && entry.name === "PLAN.md")
+          ? candidate
+          : undefined;
+      }),
+    );
+    if (projectId !== activeProjectId) return;
+    managedPlanPaths = existing
+      .filter((path): path is string => Boolean(path))
+      .sort();
+    managedPlansProjectId = projectId;
+  } catch {
+    if (projectId !== activeProjectId) return;
+    managedPlanPaths = [];
+    managedPlansProjectId = projectId;
+  } finally {
+    managedPlansLoading = false;
+    if (projectId === activeProjectId) {
+      wirePlanPanelBody(byId("plan-execution-panel-body"), planPanelState);
+    }
+  }
+}
 
 function syncPlanPanel(state: PlanPanelState | undefined) {
+  const previousPath = lastPlanMarkdownPath;
   planPanelState = state;
-  for (const bodyId of ["plan-execution-panel-body"]) {
-    wirePlanPanelBody(byId(bodyId), state);
+  lastPlanMarkdownPath = state?.markdownPath;
+  wirePlanPanelBody(byId("plan-execution-panel-body"), state);
+  if (previousPath !== lastPlanMarkdownPath) {
+    if (previousPath) void closeDeletedPlanTab(previousPath);
+    void refreshManagedPlans(true);
+  } else {
+    void refreshManagedPlans();
   }
 }
 
@@ -4948,10 +5515,19 @@ function wirePlanPanelBody(
   body: HTMLElement,
   state: PlanPanelState | undefined,
 ) {
-  body.innerHTML = renderPlanPanel(state);
-  const open = body.querySelector<HTMLButtonElement>("[data-plan-open]");
-  if (open) {
-    open.onclick = () => void openFile(open.dataset.planOpen ?? "");
+  const managedPlans =
+    managedPlansProjectId === activeProjectId ? managedPlanPaths : [];
+  body.innerHTML = renderPlanPanel(state, managedPlans);
+  for (const open of body.querySelectorAll<HTMLButtonElement>(
+    "[data-plan-open]",
+  )) {
+    open.onclick = () => void openManagedPlan(open.dataset.planOpen ?? "");
+  }
+  for (const remove of body.querySelectorAll<HTMLButtonElement>(
+    "[data-plan-delete]",
+  )) {
+    remove.onclick = () =>
+      void deleteManagedPlan(remove.dataset.planDelete ?? "");
   }
   const start = body.querySelector<HTMLButtonElement>("[data-plan-start]");
   if (start && state) {
@@ -5236,10 +5812,38 @@ function wirePanel() {
     selectedProblemDetail = "";
     renderProblems();
   };
-  byId("logs-copy").onclick = () => void desktop.copyLogs();
-  byId("logs-save").onclick = () => void desktop.saveLogs();
+  byId<HTMLInputElement>("logs-search").oninput = () => renderLogs();
+  byId<HTMLSelectElement>("logs-severity").onchange = () => renderLogs();
+  byId<HTMLSelectElement>("logs-source").onchange = () => renderLogs();
+  byId<HTMLButtonElement>("logs-pause").onclick = (event) => {
+    logsPaused = !logsPaused;
+    const button = event.currentTarget as HTMLButtonElement;
+    button.textContent = logsPaused ? "Resume" : "Pause";
+    button.title = logsPaused ? "Resume log updates" : "Pause log updates";
+    button.setAttribute("aria-pressed", String(logsPaused));
+    if (logsPaused) renderLogs();
+    else void refreshLogs(true);
+  };
+  byId("logs-clear").onclick = () => {
+    logsClearedText = logsRawText;
+    byId<HTMLButtonElement>("logs-restore").hidden = false;
+    renderLogs();
+  };
+  byId("logs-restore").onclick = () => {
+    logsClearedText = null;
+    byId<HTMLButtonElement>("logs-restore").hidden = true;
+    renderLogs(true);
+  };
+  byId("logs-copy").onclick = () => {
+    if (!logsFiltered.length) {
+      noticeGentle("No filtered log entries to copy.");
+      return;
+    }
+    void navigator.clipboard?.writeText(formatLogEntries(logsFiltered));
+  };
+  byId("logs-save").onclick = saveFilteredLogs;
   setInterval(() => {
-    if (openPanel === "logs") void refreshLogs();
+    if (openPanel === "logs" && !logsPaused) void refreshLogs();
   }, 3000);
   const refreshToolStatus = async () => {
     try {
@@ -6002,7 +6606,7 @@ function runShortcut(command: string) {
     palette: openPalette,
     "quick-open": openQuickOpen,
     settings: openSettings,
-    "ollama-ssh": () => {
+    "ssh-models": () => {
       void openSettings();
       byId("server-ssh").click();
     },
@@ -6105,11 +6709,55 @@ installProblemCapture();
   document
     .querySelectorAll<HTMLElement>(".close-overlay")
     .forEach((button) => (button.onclick = closeOverlays));
-  window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && overlays.some((o) => !o.hidden)) {
+  document.addEventListener("click", (event) => {
+    const menu = byId("file-menu");
+    if (menu.hidden) return;
+    const target = event.target as Node;
+    if (menu.contains(target) || byId("menu-file").contains(target)) return;
+    menu.hidden = true;
+    byId("menu-file").setAttribute("aria-expanded", "false");
+  });
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      const dismiss = document.querySelector<HTMLButtonElement>(
+        ".gentle-card-dismiss",
+      );
+      if (dismiss) {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss.click();
+        return;
+      }
+      const menu = byId("file-menu");
+      if (!menu.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        menu.hidden = true;
+        byId("menu-file").setAttribute("aria-expanded", "false");
+        return;
+      }
+      if (!overlays.some((o) => !o.hidden)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const edit = byId<HTMLDetailsElement>("provider-add");
+      if (!settings.hidden && edit.open) {
+        resetProviderForm();
+        edit.open = false;
+        return;
+      }
+      const search = byId<HTMLInputElement>("settings-search");
+      if (!settings.hidden && search.value) {
+        search.value = "";
+        applySettingsSearch("");
+        return;
+      }
       closeOverlays();
-      return;
-    }
+    },
+    true,
+  );
+  window.addEventListener("keydown", (event) => {
     const target = event.target as Node;
     const inEditorNavigation =
       byId("editor-pane").contains(target) ||
@@ -6336,7 +6984,7 @@ installProblemCapture();
   activeProjectId = "";
   await switchProject(state);
   syncChatBounds();
-  setInterval(() => void refreshOllama(), 15000);
+  setInterval(() => void refreshWelcomeModels(), 15000);
 }
 
 void init();

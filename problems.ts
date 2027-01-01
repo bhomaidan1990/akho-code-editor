@@ -225,3 +225,167 @@ export function logSegments(line: string): PanelTextSegment[] {
   if (last < line.length) segments.push({ text: line.slice(last), className: "" });
   return segments.length ? segments : [{ text: line, className: "" }];
 }
+
+export type LogSeverity = "error" | "warning" | "info" | "debug" | "other";
+
+export interface LogEntry {
+  severity: LogSeverity;
+  source: string;
+  summary: string;
+  raw: string;
+  count: number;
+  detail?: string;
+}
+
+export interface LogFilter {
+  query?: string;
+  severity?: LogSeverity | "all";
+  source?: string;
+}
+
+function logSeverity(value: unknown): LogSeverity | undefined {
+  if (typeof value === "number") {
+    if (value >= 50) return "error";
+    if (value >= 40) return "warning";
+    if (value >= 30) return "info";
+    if (value > 0) return "debug";
+    return undefined;
+  }
+  const text = String(value ?? "").toLowerCase();
+  if (/^(error|err|fatal|critical|panic)$/.test(text)) return "error";
+  if (/^(warn|warning)$/.test(text)) return "warning";
+  if (/^(info|notice|log)$/.test(text)) return "info";
+  if (/^(debug|trace|verbose)$/.test(text)) return "debug";
+  return undefined;
+}
+
+function textField(record: Record<string, unknown>, names: string[]): string {
+  for (const name of names) {
+    const value = record[name];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number") return String(value);
+  }
+  return "";
+}
+
+function jsonLogEntry(line: string): LogEntry | undefined {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("{")) return undefined;
+  try {
+    const record = JSON.parse(trimmed) as Record<string, unknown>;
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      return undefined;
+    }
+    const event = textField(record, ["event", "type", "code", "name"]);
+    const message = textField(record, ["message", "msg", "error", "reason", "detail"]);
+    const summary =
+      event && message && message !== event
+        ? `${event}: ${message}`
+        : event || message || trimmed.slice(0, 160);
+    const source =
+      textField(record, ["source", "logger", "module", "component", "service"]) ||
+      (event.includes(".") ? event.split(".")[0] : "") ||
+      "app";
+    const severity =
+      logSeverity(record.level ?? record.severity ?? record.lvl) ??
+      (record.error ? "error" : /invalid|failed|error/i.test(event) ? "warning" : "info");
+    return {
+      severity,
+      source,
+      summary,
+      raw: line,
+      count: 1,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function plainLogEntry(line: string): LogEntry {
+  const severityMatch = line.match(/\b(ERROR|ERR|FATAL|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/i);
+  const sourceMatch = line.match(/\[([A-Za-z][\w .-]{0,40})\]/);
+  let summary = line
+    .replace(/^\s*\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s*/, "")
+    .trim();
+  for (let i = 0; i < 2; i++) {
+    summary = summary
+      .replace(/^(?:ERROR|ERR|FATAL|WARN(?:ING)?|INFO|DEBUG|TRACE)\b[:\s]*/i, "")
+      .replace(/^\[[A-Za-z][\w .-]{0,40}\]\s*/, "")
+      .trim();
+  }
+  return {
+    severity: severityMatch ? (logSeverity(severityMatch[1]) ?? "other") : "other",
+    source: sourceMatch?.[1]?.trim() || "app",
+    summary: summary || line.trim(),
+    raw: line,
+    count: 1,
+  };
+}
+
+export function parseLogEntries(text: string): LogEntry[] {
+  const entries: LogEntry[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const continuation =
+      entries.length > 0 &&
+      (/^\s+\S/.test(line) || /^\s*at\s+\S/.test(line)) &&
+      !jsonLogEntry(line);
+    if (continuation) {
+      const previous = entries[entries.length - 1];
+      previous.detail = previous.detail ? `${previous.detail}\n${line}` : line;
+      previous.raw = `${previous.raw}\n${line}`;
+      continue;
+    }
+    const entry = jsonLogEntry(line) ?? plainLogEntry(line);
+    const previous = entries[entries.length - 1];
+    if (
+      previous &&
+      previous.severity === entry.severity &&
+      previous.source === entry.source &&
+      previous.summary === entry.summary
+    ) {
+      previous.count += 1;
+    } else {
+      entries.push(entry);
+    }
+  }
+  return entries;
+}
+
+export function logSources(entries: LogEntry[]): string[] {
+  return [...new Set(entries.map((entry) => entry.source))];
+}
+
+export function filterLogEntries(
+  entries: LogEntry[],
+  filter: LogFilter,
+): LogEntry[] {
+  const query = filter.query?.trim().toLowerCase() ?? "";
+  return entries.filter((entry) => {
+    if (filter.severity && filter.severity !== "all" && entry.severity !== filter.severity) {
+      return false;
+    }
+    if (filter.source && filter.source !== "all" && entry.source !== filter.source) {
+      return false;
+    }
+    if (
+      query &&
+      !`${entry.severity} ${entry.source} ${entry.summary} ${entry.raw} ${entry.detail ?? ""}`
+        .toLowerCase()
+        .includes(query)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function formatLogEntries(entries: LogEntry[]): string {
+  return entries
+    .map((entry) =>
+      entry.count > 1
+        ? `${entry.raw}\n(repeated ${entry.count} times)`
+        : entry.raw,
+    )
+    .join("\n");
+}

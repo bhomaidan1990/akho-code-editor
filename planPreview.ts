@@ -17,6 +17,51 @@ export function isManagedPlanPath(path: string): boolean {
   );
 }
 
+export function managedPlanId(path: string): string | undefined {
+  return path
+    .replaceAll("\\", "/")
+    .match(/(?:^|\/)\.continue\/plans\/([^/]+)\/PLAN\.md$/)?.[1];
+}
+
+export function managedPlanRelativePath(
+  path: string,
+): string | undefined {
+  const id = managedPlanId(path);
+  return id ? `.continue/plans/${id}/PLAN.md` : undefined;
+}
+
+export interface ManagedPlanDeleteOptions {
+  active?: boolean;
+  running?: boolean;
+  status?: string;
+}
+
+export function managedPlanDeleteWarning(
+  path: string,
+  options: ManagedPlanDeleteOptions = {},
+): string | undefined {
+  const id = managedPlanId(path);
+  if (!id) return undefined;
+  const active = options.active
+    ? options.running
+      ? " This is the active plan and a run is in progress, deleting it may break the current run."
+      : " This is the active plan for the current session."
+    : "";
+  const status = options.status ? ` Plan status: ${options.status}.` : "";
+  return `Delete managed plan ${id} (${path})? This cannot be undone.${active}${status}`;
+}
+
+export function planMarkdownStatus(markdown: string): string | undefined {
+  const meta = markdown.match(/<!--\s*continue-plan:\s*(\{.*\})\s*-->/);
+  if (!meta) return undefined;
+  try {
+    const status = JSON.parse(meta[1]).status;
+    return typeof status === "string" ? status : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function escapeHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
@@ -70,7 +115,14 @@ function taskStatus(
  * comments are never shown. The result is read-only markup; editing
  * stays in the controlled plan flow, never in this preview.
  */
-export function renderPlanPreview(markdown: string): string {
+export interface PlanPreviewOptions extends ManagedPlanDeleteOptions {
+  path?: string;
+}
+
+export function renderPlanPreview(
+  markdown: string,
+  options: PlanPreviewOptions = {},
+): string {
   const lines = markdown.split(/\r?\n/);
   let title = "PLAN.md";
   let planStatus = "draft";
@@ -203,9 +255,15 @@ export function renderPlanPreview(markdown: string): string {
   const objectiveHtml = objective.length
     ? `<p class="plan-objective">${objective.map(inline).join(" ")}</p>`
     : "";
+  const deleteId = options.path ? managedPlanId(options.path) : undefined;
+  const deleteDisabled = Boolean(options.active && options.running);
+  const deleteHtml =
+    deleteId && options.path
+      ? `<div class="plan-preview-actions"><span class="plan-managed-note">Managed plan, read-only for agents. You can delete it.${deleteDisabled ? " Stop the active run before deleting this plan." : ""}</span><button type="button" class="button secondary small plan-delete" data-plan-delete="${escapeHtml(options.path)}" aria-label="Delete managed plan ${escapeHtml(deleteId)}" title="${deleteDisabled ? "Stop the active run before deleting this plan" : `Delete managed plan ${escapeHtml(deleteId)}`}"${deleteDisabled ? " disabled" : ""}>Delete managed plan</button></div>`
+      : "";
 
   return `<article class="plan-preview" aria-label="Protected preview">
-<header class="plan-header"><p class="plan-kicker">Protected preview</p><h1>${inline(title)}</h1>${objectiveHtml}
+<header class="plan-header"><p class="plan-kicker">Protected preview</p>${deleteHtml}<h1>${inline(title)}</h1>${objectiveHtml}
 <div class="plan-progress-row"><div class="plan-progress-bar" role="progressbar" aria-label="Plan progress" aria-valuemin="0" aria-valuemax="${tasks.length}" aria-valuenow="${completed}"><span style="width:${percent}%"></span></div><span class="plan-count">${completed} / ${tasks.length} done</span></div></header>
 <section class="plan-section"><h2>Tasks</h2><ul class="plan-tasks">${tasksHtml}${validationHtml}</ul></section>
 ${sectionHtml("Summary")}${sectionHtml("Original request")}${sectionHtml("Decisions")}${sectionHtml("Risks and constraints")}${sectionHtml("Testing and validation")}

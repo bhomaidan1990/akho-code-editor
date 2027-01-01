@@ -90,8 +90,8 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
 test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
   assert.ok(index.includes('<main id="welcome">'));
   assert.ok(workbench.includes("Folders you open appear here."));
-  assert.ok(workbench.includes("No Ollama server answers at"));
-  assert.ok(workbench.includes("Set server address"));
+  assert.ok(workbench.includes("No model server models discovered yet"));
+  assert.ok(workbench.includes("Open model servers"));
   assert.ok(css.includes("background: var(--primary);"));
   assert.ok(css.includes("--primary: #128663;"));
 });
@@ -100,7 +100,7 @@ test("editor.welcome.recentOnline recent, connected and attention states", () =>
   assert.ok(workbench.includes("Remove ${entry.name} from list"));
   assert.ok(
     workbench.includes(
-      "Connected to ${host}. Pick a model in the chat composer.",
+      "Discovered model servers. Pick a model in the chat composer.",
     ),
   );
   assert.ok(workbench.includes('hint.classList.add("attention")'));

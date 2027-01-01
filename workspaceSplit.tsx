@@ -17,6 +17,7 @@ export interface WorkspacePanes {
 export interface WorkspaceSplit {
   setExplorerVisible(visible: boolean): void;
   resizeChat(delta: number): void;
+  ensureEditorVisible(): boolean;
 }
 
 function Adopt({ node }: { node: HTMLElement }) {
@@ -118,6 +119,24 @@ export function mountWorkspaceSplit(
         paneWidth(panes.editor) - delta,
         paneWidth(panes.chat) + delta,
       ]);
+    },
+    ensureEditorVisible() {
+      if (!handle.current || host.clientWidth === 0) return false;
+      if (paneWidth(panes.editor) >= 320) return true;
+      const explorer = showExplorer ? paneWidth(panes.explorer) : 0;
+      const available = host.clientWidth - explorer;
+      if (available <= 0) return false;
+      const editor = Math.min(
+        560,
+        available,
+        Math.max(320, available - 280),
+      );
+      const chat = Math.max(0, available - editor);
+      handle.current.resize([explorer, editor, chat]);
+      if (chat >= 280) {
+        localStorage.setItem("akho-chat-width", String(Math.round(chat)));
+      }
+      return true;
     },
   };
 }
