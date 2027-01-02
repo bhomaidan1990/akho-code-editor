@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { workerFileForLabel } from "./monacoWorkers.ts";
+import { readFileSync } from "node:fs";
+import {
+  boundedDiffOptions,
+  siblingAssetUrl,
+  workerFileForLabel,
+} from "./monacoWorkers.ts";
 
 test("routes supported Monaco languages to their dedicated workers", () => {
   for (const label of ["json"]) {
@@ -20,4 +25,37 @@ test("routes supported Monaco languages to their dedicated workers", () => {
 test("uses the generic editor worker for unrecognized labels", () => {
   assert.equal(workerFileForLabel("editorWorker"), "editor.worker.js");
   assert.equal(workerFileForLabel(""), "editor.worker.js");
+});
+
+test("worker URLs resolve beside the bundle, not the page route", () => {
+  assert.equal(
+    siblingAssetUrl(
+      "json.worker.js",
+      "https://host/editor/workbench.js?v=abc",
+      "https://host/workspace/deep/route?token=x",
+    ),
+    "https://host/editor/json.worker.js",
+  );
+  assert.equal(
+    siblingAssetUrl("ts.worker.js", undefined, "https://host/editor/"),
+    "https://host/editor/ts.worker.js",
+  );
+});
+
+test("every routed worker file is emitted by the build", () => {
+  const build = readFileSync(
+    new URL("../../../scripts/build.mjs", import.meta.url),
+    "utf8",
+  );
+  for (const label of ["json", "css", "html", "typescript", "editorWorker"]) {
+    const file = workerFileForLabel(label).replace(/\.js$/, "");
+    assert.match(build, new RegExp(`"${file.replace(".", "\\.")}"`));
+  }
+});
+
+test("diff computation is bounded and collapses inline when narrow", () => {
+  assert.equal(boundedDiffOptions.useInlineViewWhenSpaceIsLimited, true);
+  assert.equal(boundedDiffOptions.renderSideBySideInlineBreakpoint, 900);
+  assert.ok(boundedDiffOptions.maxComputationTime > 0);
+  assert.ok(boundedDiffOptions.maxFileSize > 0);
 });

@@ -135,7 +135,10 @@ export function createReviewWiring(deps: ReviewDeps) {
     disposeReviewModelKey(reviewModelKey(txId));
   }
 
+  let statsFor: monaco.editor.ILineChange[] | undefined;
   function renderStats(changes: monaco.editor.ILineChange[]) {
+    if (statsFor === changes) return;
+    statsFor = changes;
     const { added, removed } = reviewChangeCounts(changes);
     byId("review-stats").innerHTML =
       `<span class="added">+${added}</span><span class="removed">-${removed}</span>`;

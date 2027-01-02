@@ -15,6 +15,31 @@ export function folderBreadcrumbCrumbs(
   return crumbs;
 }
 
+export function workspacePaneSizes(
+  hostWidth: number,
+  showExplorer: boolean,
+  storedChat: number,
+): number[] {
+  let explorer = Math.round(Math.min(340, Math.max(240, hostWidth * 0.22)));
+  let chat = Math.round(
+    Number.isFinite(storedChat) && storedChat >= 280
+      ? Math.min(storedChat, 640)
+      : Math.min(580, Math.max(240, hostWidth * 0.34)),
+  );
+  const editorTarget = Math.min(320, hostWidth);
+  const visible = () => (showExplorer ? explorer : 0) + chat;
+  if (hostWidth - visible() < editorTarget) {
+    chat = Math.max(240, chat - (editorTarget - (hostWidth - visible())));
+  }
+  if (showExplorer && hostWidth - visible() < editorTarget) {
+    explorer = Math.max(
+      200,
+      explorer - (editorTarget - (hostWidth - visible())),
+    );
+  }
+  return [explorer, Math.max(0, hostWidth - visible()), chat];
+}
+
 export interface WorkspaceDeps {
   desktop: HostApi;
   setOverlay: (overlay: HTMLElement) => void;

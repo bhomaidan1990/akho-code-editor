@@ -7,6 +7,7 @@ import {
   type EditorGroupsState,
   type EditorLayoutNode,
 } from "../editor/editorGroups.ts";
+import { workspacePaneSizes } from "./workspace.ts";
 
 interface WorkspacePanes {
   explorer: HTMLElement;
@@ -40,20 +41,11 @@ export function mountWorkspaceSplit(
   const render = () => {
     if (!sizes) {
       if (host.clientWidth === 0) return;
-      const explorer = Math.round(
-        Math.min(340, Math.max(300, window.innerWidth * 0.22)),
+      sizes = workspacePaneSizes(
+        host.clientWidth,
+        showExplorer,
+        Number(localStorage.getItem("akho-chat-width")),
       );
-      const stored = Number(localStorage.getItem("akho-chat-width"));
-      const chat = Math.round(
-        Number.isFinite(stored) && stored >= 280
-          ? Math.min(stored, host.clientWidth - (showExplorer ? explorer : 0))
-          : Math.min(580, window.innerWidth * 0.34),
-      );
-      sizes = [
-        explorer,
-        Math.max(0, host.clientWidth - (showExplorer ? explorer : 0) - chat),
-        chat,
-      ];
     }
     const [explorer, , chat] = sizes;
     flushSync(() =>
@@ -72,7 +64,7 @@ export function mountWorkspaceSplit(
         >
           <Allotment.Pane
             visible={showExplorer}
-            minSize={280}
+            minSize={200}
             preferredSize={explorer}
             priority={LayoutPriority.Low}
           >
@@ -82,7 +74,7 @@ export function mountWorkspaceSplit(
             <Adopt node={panes.editor} />
           </Allotment.Pane>
           <Allotment.Pane
-            minSize={280}
+            minSize={240}
             preferredSize={chat}
             priority={LayoutPriority.Low}
           >

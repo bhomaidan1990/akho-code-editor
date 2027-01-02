@@ -230,7 +230,7 @@ export function createDiagnostics(deps: DiagnosticsDeps) {
         element(
           "div",
           "problems-empty",
-          "No problems in open files, tools, console, CSP, or runtime.",
+          "No problems from built-in Monaco diagnostics, tools, console, CSP, or runtime. No language server is connected.",
         ),
       );
       updateProblemsBadge();
