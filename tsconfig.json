@@ -18,6 +18,6 @@
     "noUncheckedSideEffectImports": false,
     "jsx": "react-jsx"
   },
-  "include": ["*.ts", "*.tsx"],
-  "exclude": ["*.test.ts", "playwright.config.ts"]
+  "include": ["*.ts", "*.tsx", "integration/*.ts"],
+  "exclude": ["*.test.ts", "integration/*.test.ts", "playwright.config.ts"]
 }

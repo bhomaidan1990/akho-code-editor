@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -84,7 +84,14 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
     assert.equal(byTrigger[trigger], "SKIPPED", trigger);
   const gitPanel = readFileSync("gitPanel.ts", "utf8");
   assert.ok(gitPanel.includes("renderGitPanel"));
-  assert.ok(readFileSync("hostApi.ts", "utf8").includes("deferred (501)"));
+  assert.ok(
+    [
+      "hostApi.ts",
+      ...readdirSync("integration")
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => "integration/" + name),
+    ].some((name) => readFileSync(name, "utf8").includes("deferred (501)")),
+  );
 });
 
 test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
