@@ -8,7 +8,7 @@ import {
   type EditorLayoutNode,
 } from "./editorGroups";
 
-export interface WorkspacePanes {
+interface WorkspacePanes {
   explorer: HTMLElement;
   editor: HTMLElement;
   chat: HTMLElement;

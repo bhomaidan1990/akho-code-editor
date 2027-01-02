@@ -5,7 +5,7 @@ export interface OllamaParallelSettings {
   contextWarningTokens: number;
 }
 
-export interface OllamaParallelHealth {
+interface OllamaParallelHealth {
   ok: boolean;
   models: string[];
   loaded: string[];

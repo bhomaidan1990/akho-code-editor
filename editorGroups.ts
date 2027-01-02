@@ -1,12 +1,12 @@
-export type EditorSplitOrientation = "horizontal" | "vertical";
+type EditorSplitOrientation = "horizontal" | "vertical";
 
-export interface EditorGroup {
+interface EditorGroup {
   id: string;
   tabs: string[];
   activePath?: string;
 }
 
-export interface EditorSplit {
+interface EditorSplit {
   id: string;
   orientation: EditorSplitOrientation;
   sizes: [number, number];

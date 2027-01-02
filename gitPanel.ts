@@ -1,7 +1,7 @@
 import type { GitFileChange, GitRequest, GitResult, GitState } from "./hostApi";
 import { isManagedPlanPath } from "./planPreview.ts";
 
-export interface GitGroups {
+interface GitGroups {
   staged: GitFileChange[];
   changes: GitFileChange[];
   untracked: GitFileChange[];
@@ -35,7 +35,7 @@ export function groupGitChanges(files: GitFileChange[]): GitGroups {
   return groups;
 }
 
-export function isManagedPlanChange(file: GitFileChange): boolean {
+function isManagedPlanChange(file: GitFileChange): boolean {
   return isManagedPlanPath(file.path);
 }
 
@@ -57,7 +57,7 @@ export function gitBadgeCount(
     : 0;
 }
 
-export interface GitGraphRow {
+interface GitGraphRow {
   hash: string;
   lane: number;
   lanes: number;
@@ -100,7 +100,7 @@ export function refreshedGitDiff(
   return refreshed.ok ? refreshed.diff : current;
 }
 
-export interface GitPanelHandlers {
+interface GitPanelHandlers {
   action(request: GitRequest): Promise<void>;
   openDiff(file: GitFileChange, staged: boolean): Promise<void>;
   closeDiff(): void;

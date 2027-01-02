@@ -6,9 +6,9 @@
  * sync with frontend/chat modelLocation.ts.
  */
 
-export type SidebarModelKind = "local" | "ssh" | "remote" | "cloud";
+type SidebarModelKind = "local" | "ssh" | "remote" | "cloud";
 
-export interface SidebarModelLocation {
+interface SidebarModelLocation {
   kind: SidebarModelKind;
   /** Group heading, e.g. "Local · port 11434", "Remote · ai-pc". */
   where: string;
@@ -16,7 +16,7 @@ export interface SidebarModelLocation {
   badge: string;
 }
 
-export interface SshProviderRef {
+interface SshProviderRef {
   title: string;
   apiBase?: string;
   ssh?: unknown;

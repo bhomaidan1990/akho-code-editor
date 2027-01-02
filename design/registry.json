@@ -265,7 +265,8 @@
       "component": "gitPanel.ts",
       "components": [
         "gitPanel.ts",
-        "hostApi.ts"
+        "gitWiring.ts",
+        "integration/operations.ts"
       ],
       "designId": "editor.git.sourceControl",
       "domAnchor": "git-head",
@@ -397,7 +398,9 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "workbench.ts",
+        "workspace.ts",
+        "settingsPanel.ts"
       ],
       "designId": "editor.welcome.emptyOffline",
       "domAnchor": "id=\"welcome\"",
@@ -468,7 +471,9 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "workbench.ts",
+        "settingsPanel.ts",
+        "workspace.ts"
       ],
       "designId": "editor.welcome.recentOnline",
       "domAnchor": "id=\"recent\"",
@@ -616,7 +621,8 @@
       "components": [
         "index.html",
         "workbench.ts",
-        "shellPanelInput.ts"
+        "shellPanelInput.ts",
+        "terminalPanel.ts"
       ],
       "designId": "editor.shell.terminalPanel",
       "domAnchor": "id=\"panel-terminal\"",
@@ -697,7 +703,8 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "workbench.ts",
+        "diagnostics.ts"
       ],
       "designId": "editor.shell.logsPanel",
       "domAnchor": "id=\"panel-logs\"",

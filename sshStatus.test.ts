@@ -243,13 +243,13 @@ test("Settings Disconnect posts disconnect and verifies status", async () => {
 
 test("workbench Settings device card Connect has no silent machine gate", () => {
   const workbench = readFileSync(
-    new URL("./workbench.ts", import.meta.url),
+    new URL("./settingsPanel.ts", import.meta.url),
     "utf8",
   );
   assert.doesNotMatch(workbench, /if \(machine\) \{\s*toggle\.textContent/);
   assert.match(
     workbench,
-    /toggleSshMachine\(desktop, \{\s*host: machine\?\.host \?\? device/,
+    /toggleSshMachine\(deps\.desktop, \{\s*host: machine\?\.host \?\? device/,
   );
   assert.match(
     workbench,

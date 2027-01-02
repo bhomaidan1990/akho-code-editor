@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const workbench = readFileSync(new URL("./workbench.ts", import.meta.url), "utf8");
+const workbench = readFileSync(new URL("./settingsPanel.ts", import.meta.url), "utf8");
 
 test("default Settings hides Ollama options, LlamaRack is first and SSH defaults to 8888", () => {
   assert.match(index, /<option value="llamarack">LlamaRack \/ llama\.cpp<\/option>/);

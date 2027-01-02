@@ -5,7 +5,7 @@
  * process on save, this only keeps the form honest.
  */
 
-export interface ModelOverride {
+interface ModelOverride {
   contextLength?: number;
   maxTokens?: number;
 }

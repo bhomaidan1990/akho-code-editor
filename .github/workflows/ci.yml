@@ -3,9 +3,9 @@ name: CI
 on:
   push:
     branches: [devel]
-    paths: ["*.ts", "*.css", "index.html", "design/**", "scripts/check-design-conformance.mjs", "e2e/**", "playwright.config.ts", "package.json", "package-lock.json", ".github/workflows/ci.yml", "Dockerfile", ".dockerignore"]
+    paths: ["**.ts", "**.tsx", "**.css", "index.html", "design/**", "scripts/**", "e2e/**", "playwright.config.ts", "tsconfig.json", "fonts/**", "nginx.conf.template", "icon.svg", "package.json", "package-lock.json", ".github/workflows/ci.yml", "Dockerfile", ".dockerignore"]
   pull_request:
-    paths: ["*.ts", "*.css", "index.html", "design/**", "scripts/check-design-conformance.mjs", "e2e/**", "playwright.config.ts", "package.json", "package-lock.json", ".github/workflows/ci.yml", "Dockerfile", ".dockerignore"]
+    paths: ["**.ts", "**.tsx", "**.css", "index.html", "design/**", "scripts/**", "e2e/**", "playwright.config.ts", "tsconfig.json", "fonts/**", "nginx.conf.template", "icon.svg", "package.json", "package-lock.json", ".github/workflows/ci.yml", "Dockerfile", ".dockerignore"]
 
 permissions:
   contents: read

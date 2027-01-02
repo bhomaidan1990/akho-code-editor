@@ -11,7 +11,7 @@
  * the main process and is never auto-approved.
  */
 
-export interface ParsedArgvInput {
+interface ParsedArgvInput {
   executable: string;
   args: string[];
 }

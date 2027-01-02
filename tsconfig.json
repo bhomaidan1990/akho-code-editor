@@ -18,11 +18,6 @@
     "noUncheckedSideEffectImports": false,
     "jsx": "react-jsx"
   },
-  "include": [
-    "workbench.ts",
-    "hostApi.ts",
-    "workspaceSplit.tsx",
-    "editorGroups.ts",
-    "editorGroupViewState.ts"
-  ]
+  "include": ["*.ts", "*.tsx", "integration/*.ts"],
+  "exclude": ["*.test.ts", "integration/*.test.ts", "playwright.config.ts"]
 }

@@ -17,7 +17,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm run build && PORT=4174 node scripts/serve.mjs",
+    command: "npm run build && PORT=4174 node scripts/serve-dist.mjs",
     cwd: import.meta.dirname,
     url: "http://127.0.0.1:4174",
     timeout: 120_000,
