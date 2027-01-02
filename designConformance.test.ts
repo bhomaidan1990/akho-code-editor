@@ -11,7 +11,11 @@ import { renderPlanPanel } from "./planPanel.ts";
 const registry = JSON.parse(readFileSync("design/registry.json", "utf8"));
 const index = readFileSync("index.html", "utf8");
 const workbench = readFileSync("workbench.ts", "utf8");
-const css = readFileSync("workbench.css", "utf8");
+const css = readdirSync("styles")
+  .filter((name) => name.endsWith(".css"))
+  .sort()
+  .map((name) => readFileSync("styles/" + name, "utf8"))
+  .join("");
 
 for (const entry of registry.entries) {
   test(`design mapping ${entry.designId}`, () => {

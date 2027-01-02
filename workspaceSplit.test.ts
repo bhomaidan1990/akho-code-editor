@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
-const css = readFileSync(new URL("./workbench.css", import.meta.url), "utf8");
+const css = readdirSync(new URL("./styles", import.meta.url))
+  .filter((name) => name.endsWith(".css"))
+  .sort()
+  .map((name) =>
+    readFileSync(new URL("./styles/" + name, import.meta.url), "utf8"),
+  )
+  .join("");
 const rule = (selector: string) =>
   css.split(`${selector} {`)[1]?.split("}")[0] ?? "";
 

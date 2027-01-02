@@ -1,0 +1,222 @@
+/* MCP info cards: compact stack at bottom of center editor,
+   centered above the footer tabs, outside the chat section. */
+#mcp-notices {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: grid;
+  justify-items: stretch;
+  gap: 6px;
+  width: fit-content;
+  max-width: min(420px, calc(100% - 32px));
+  overflow: visible;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+.mcp-notice {
+  position: relative;
+  overflow: hidden;
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  min-height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 7px 12px 9px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  text-align: left;
+}
+.mcp-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.mcp-notice-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.mcp-notice-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgb(34 197 94 / 15%);
+  color: #4ade80;
+}
+.mcp-notice[data-level="error"] .mcp-notice-icon {
+  background: rgb(239 68 68 / 15%);
+  color: #f87171;
+}
+.mcp-notice[data-level="info"] .mcp-notice-icon {
+  background: rgb(99 102 241 / 15%);
+  color: #a5b4fc;
+}
+.mcp-notice-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.mcp-notice-message {
+  font-size: 11.5px;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+.mcp-notice-close {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0.6;
+  cursor: pointer;
+}
+.mcp-notice-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  background: var(--border);
+}
+.mcp-notice-progress > div {
+  height: 100%;
+  border-radius: 999px;
+  background: #22c55e;
+  transition: width 0.5s;
+}
+.mcp-notice-progress > div.connecting {
+  width: 45%;
+  animation: mcp-notice-progress 1.4s ease-in-out infinite alternate;
+}
+@keyframes mcp-notice-progress {
+  from {
+    margin-left: 0;
+  }
+  to {
+    margin-left: 55%;
+  }
+}
+.mcp-notice-details {
+  display: block;
+  margin-top: 8px;
+  max-height: 128px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.mcp-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+.mcp-notice-actions button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 4px;
+  font-size: 12px;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.mcp-notice-actions a.primary {
+  border: 1px solid rgb(99 102 241 / 40%);
+  border-radius: 6px;
+  background: rgb(99 102 241 / 15%);
+  color: inherit;
+  padding: 4px 10px;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.mcp-notice-actions button.primary {
+  border: 1px solid rgb(99 102 241 / 40%);
+  border-radius: 6px;
+  background: rgb(99 102 241 / 15%);
+  padding: 4px 10px;
+  opacity: 1;
+}
+
+.overlay {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--scrim) 78%, transparent);
+  animation: fade 0.15s ease-out;
+}
+
+.overlay.top {
+  place-items: start center;
+  padding-top: 12vh;
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.dialog {
+  width: min(640px, 100%);
+  max-height: 86vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  user-select: text;
+  animation: rise 0.18s ease-out;
+}
+
+.dialog > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 12px 22px;
+  background: var(--surface);
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+

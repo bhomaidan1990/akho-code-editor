@@ -1,0 +1,336 @@
+#chat-slot {
+  height: 100%;
+  margin-left: calc(var(--sash-size) / 2);
+}
+
+#editor-pane {
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+}
+
+#tabs {
+  display: flex;
+  flex: none;
+  height: 42px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+
+#tabs:empty {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  border-right: 1px solid var(--border-soft);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tab.dirty .name::after {
+  content: " \2022";
+  color: var(--accent);
+}
+
+.tab .close {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tab .close:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+#tabs .review-close-all {
+  flex: none;
+  align-self: center;
+  margin: 0 8px 0 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+#tabs .review-close-all:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+#review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 7px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+
+#review-bar[hidden] {
+  display: none;
+}
+
+.review-label {
+  font-weight: 600;
+}
+
+#review-file {
+  flex: 1 1 120px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  color: var(--muted);
+}
+
+#review-stats .added {
+  color: var(--success);
+}
+
+#review-stats .removed {
+  margin-left: 6px;
+  color: var(--error);
+}
+
+#review-bar .button {
+  --tone: var(--text-soft);
+  height: 24px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tone);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#review-bar .button:enabled:hover {
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+
+#review-bar .button svg {
+  width: 14px;
+  height: 14px;
+}
+
+#review-bar :is(#accept, #reject) {
+  border-color: color-mix(in srgb, var(--tone) 40%, transparent);
+}
+
+#review-bar #accept {
+  --tone: var(--success);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+
+#review-bar #accept:hover {
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+}
+
+#review-bar :is(#reject, #reject-change):enabled:hover {
+  --tone: var(--error);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    filter 0.15s,
+    border-color 0.15s,
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.button.small {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.button.large {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 8px;
+}
+
+.button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.button.primary {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.button.primary kbd {
+  border-color: color-mix(in srgb, #000000 25%, transparent);
+  background: color-mix(in srgb, #000000 18%, transparent);
+  color: #ffffff;
+}
+
+.button.primary:hover {
+  filter: brightness(1.08);
+}
+
+.button.secondary {
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.button.secondary:hover {
+  border-color: var(--border-strong);
+}
+
+#editor-groups {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+#editor,
+#diff-editor {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+#split-editor-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+
+#split-editor-wrap[hidden] {
+  display: none;
+}
+
+#split-editor-head {
+  flex: none;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#split-editor-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#split-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+#diff-editor[hidden] {
+  display: none;
+}
+
+#empty-editor {
+  scrollbar-width: none;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-content: center;
+  align-content: safe center;
+  overflow: auto;
+  padding: 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+#empty-editor img {
+  width: 48px;
+  margin: 0 auto 14px;
+}
+
+#empty-editor h2 {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+}
+
+#empty-editor p {
+  margin: 8px 0 22px;
+}
+
+#empty-editor button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-soft);
+  padding: 9px 10px;
+  cursor: pointer;
+}
+
+#empty-editor button:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+
+.has-file #empty-editor {
+  display: none;
+}
+#empty-editor::-webkit-scrollbar,
+#mcp-notices::-webkit-scrollbar {
+  display: none;
+}
+

@@ -1,0 +1,92 @@
+@import "allotment/dist/style.css";
+
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono/JetBrainsMono-Variable.woff2")
+    format("woff2");
+  font-weight: 100 800;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #0f1115;
+  --surface: #151920;
+  --raised: #1b2029;
+  --border: #262c38;
+  --border-soft: #1e232d;
+  --text: #e6e9ef;
+  --muted: #a3adc2;
+  --faint: #909bb2;
+  --accent: #2fbf8f;
+  --accent-soft: #2fbf8f21;
+  --primary: #128663;
+  --primary-hover: #0f7a5a;
+  --success: #3ecf8e;
+  --warning: #f5b74f;
+  --error: #f26d6d;
+  --radius: 10px;
+  --rail-width: 80px;
+  --topbar-height: 48px;
+  --shadow: 0 24px 60px -20px #000d, 0 0 0 1px #ffffff0a inset;
+  --chrome: #0c0e12;
+  --card: #12151b;
+  --border-strong: #343b4a;
+  --text-soft: #c9cedb;
+  --menu-text: #b6bccb;
+  --link: #95a2ff;
+  --link-hover: #b4beff;
+  --accent-deep: #4b56a8;
+  --selected-strong: #1d2340;
+  --badge-cloud-bg: #1b2140;
+  --badge-ssh-bg: #2a2212;
+  --badge-local-bg: #12251d;
+  --on-accent: #0b0d12;
+  --knob: #f4f5fb;
+  --scrim: #07080b;
+  --font-sans: Inter, "Segoe UI", system-ui, -apple-system, Ubuntu, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13.5px var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: clip;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--faint);
+  font: 10.5px var(--font-mono);
+}
+
+code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--raised);
+  font: 12px var(--font-mono);
+}
+
