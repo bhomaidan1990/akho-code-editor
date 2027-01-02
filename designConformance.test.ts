@@ -132,7 +132,7 @@ test("editor.shell.logsPanel empty logs with copy and save", () => {
   assert.ok(index.includes('id="logs-copy"'));
   assert.ok(index.includes('id="logs-save"'));
   assert.ok(index.includes('aria-label="Logs"'));
-  assert.ok(workbench.includes("No log entries yet."));
+  assert.ok(readFileSync("diagnostics.ts", "utf8").includes("No log entries yet."));
 });
 
 test("welcome and shell boards record menubar as skipped Electron chrome", () => {

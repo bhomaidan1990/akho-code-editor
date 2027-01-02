@@ -697,7 +697,8 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "workbench.ts",
+        "diagnostics.ts"
       ],
       "designId": "editor.shell.logsPanel",
       "domAnchor": "id=\"panel-logs\"",
