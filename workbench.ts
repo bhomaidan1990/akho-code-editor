@@ -44,6 +44,7 @@ import { createReviewWiring } from "./reviewWiring";
 import { createExplorer } from "./explorer";
 import { createWorkspace } from "./workspace";
 import { createSettingsPanel } from "./settingsPanel";
+import { createPlanning } from "./planning";
 import { askGentle, askGentleInput, noticeGentle, type GentleChoice } from "./gentle";
 import {
   DEFAULT_EDITOR_PREFERENCES,
@@ -260,12 +261,10 @@ const explorer = createExplorer({
   refreshGit: () => gitWiring.refreshGit(),
   getActiveProjectId: () => activeProjectId,
   runShortcut: (command) => runShortcut(command),
-  getPlanPanelState: () => planPanelState,
-  syncPlanPanel: (state) => syncPlanPanel(state),
-  refreshManagedPlans: (force) => refreshManagedPlans(force),
-  removeManagedPlanPath: (path) => {
-    managedPlanPaths = managedPlanPaths.filter((item) => item !== path);
-  },
+  getPlanPanelState: () => planning.getState(),
+  syncPlanPanel: (state) => planning.syncPlanPanel(state),
+  refreshManagedPlans: (force) => planning.refreshManagedPlans(force),
+  removeManagedPlanPath: (path) => planning.removeManagedPath(path),
   renderTabs: () => renderTabs(),
 });
 const workspace = createWorkspace({
@@ -275,7 +274,7 @@ const workspace = createWorkspace({
   getActiveProjectId: () => activeProjectId,
   getTabs: () => tabs,
   getProjectTabs: (projectId) => projectTabs.get(projectId)?.tabs,
-  isPlanRunning: () => planPanelState?.running === true,
+  isPlanRunning: () => planning.isRunning(),
 });
 const settingsPanel = createSettingsPanel({
   desktop,
@@ -284,6 +283,14 @@ const settingsPanel = createSettingsPanel({
   showLogs: () => diagnostics.showLogs(),
   getApp: () => app,
   resetWorkspaceSearch: () => palette.resetWorkspaceSearch(),
+});
+const planning = createPlanning({
+  desktop,
+  getActiveProjectId: () => activeProjectId,
+  openManagedPlan: (path) => openManagedPlan(path),
+  deleteManagedPlan: (path) => explorer.deleteManagedPlan(path),
+  openTabForPath: (path) => explorer.openTabForPath(path),
+  closeTabEverywhere: (tab) => explorer.closeTabEverywhere(tab),
 });
 
 json.jsonDefaults.setDiagnosticsOptions({ validate: true });
@@ -787,7 +794,7 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
   if (plan) {
     const content = plan.model.getValue();
     const active = explorer.isActivePlanPath(plan.path);
-    const running = active && planPanelState?.running === true;
+    const running = active && planning.isRunning();
     let hash = 0;
     for (let i = 0; i < content.length; i++) {
       hash = (hash * 31 + content.charCodeAt(i)) | 0;
@@ -1851,7 +1858,7 @@ async function switchProject(state: ProjectState) {
   if (state.activeId === activeProjectId) {
     pruneProjectTabs(state);
     reviewWiring.syncReviews(state.reviewState);
-    syncPlanPanel(state.planState);
+    planning.syncPlanPanel(state.planState);
     return;
   }
   activeProjectId = state.activeId;
@@ -1862,7 +1869,7 @@ async function switchProject(state: ProjectState) {
   terminalPanel.resetTerminals();
   settingsPanel.reconnectChannels(activeProjectId);
   reviewWiring.resetForProject(state.reviewState);
-  syncPlanPanel(state.planState);
+  planning.syncPlanPanel(state.planState);
   const restored = activeProjectId
     ? projectTabs.get(activeProjectId)
     : undefined;
@@ -2026,7 +2033,7 @@ function showPanel(next: PanelTab | null) {
   } else if (next === "problems") {
     diagnostics.renderProblems();
   } else if (next === "plan-execution") {
-    void refreshManagedPlans(true);
+    void planning.refreshManagedPlans(true);
   }
 }
 
@@ -2040,125 +2047,6 @@ function wirePanel() {
   }
   byId("panel-close").onclick = () => showPanel(null);
   diagnostics.wireDiagnosticsPanel();
-}
-
-let planPanelState: PlanPanelState | undefined;
-let lastPlanMarkdownPath: string | undefined;
-let managedPlanPaths: string[] = [];
-let managedPlansProjectId: string | null | undefined;
-let managedPlansLoading = false;
-
-async function closeDeletedPlanTab(path: string) {
-  const relative = managedPlanRelativePath(path);
-  if (!relative) return;
-  const tab = explorer.openTabForPath(relative);
-  if (!tab?.planPreview) return;
-  try {
-    await desktop.read(relative);
-  } catch {
-    await explorer.closeTabEverywhere(tab);
-  }
-}
-
-async function refreshManagedPlans(force = false) {
-  const projectId = activeProjectId;
-  if (!projectId) {
-    managedPlanPaths = [];
-    managedPlansProjectId = null;
-    return;
-  }
-  if (managedPlansLoading) return;
-  if (!force && managedPlansProjectId === projectId) return;
-  managedPlansLoading = true;
-  try {
-    const entries = await desktop.list(".continue/plans");
-    const candidates = entries
-      .filter(
-        (entry) =>
-          entry.isDir &&
-          !entry.name.includes("/") &&
-          !entry.name.includes("\\"),
-      )
-      .map((entry) => `.continue/plans/${entry.name}/PLAN.md`)
-      .filter(isManagedPlanPath);
-    const existing = await Promise.all(
-      candidates.map(async (candidate) => {
-        const dir = candidate.slice(0, -"/PLAN.md".length);
-        const files = await desktop.list(dir).catch(() => []);
-        return files.some((entry) => !entry.isDir && entry.name === "PLAN.md")
-          ? candidate
-          : undefined;
-      }),
-    );
-    if (projectId !== activeProjectId) return;
-    managedPlanPaths = existing
-      .filter((path): path is string => Boolean(path))
-      .sort();
-    managedPlansProjectId = projectId;
-  } catch {
-    if (projectId !== activeProjectId) return;
-    managedPlanPaths = [];
-    managedPlansProjectId = projectId;
-  } finally {
-    managedPlansLoading = false;
-    if (projectId === activeProjectId) {
-      wirePlanPanelBody(byId("plan-execution-panel-body"), planPanelState);
-    }
-  }
-}
-
-function syncPlanPanel(state: PlanPanelState | undefined) {
-  const previousPath = lastPlanMarkdownPath;
-  planPanelState = state;
-  lastPlanMarkdownPath = state?.markdownPath;
-  wirePlanPanelBody(byId("plan-execution-panel-body"), state);
-  if (previousPath !== lastPlanMarkdownPath) {
-    if (previousPath) void closeDeletedPlanTab(previousPath);
-    void refreshManagedPlans(true);
-  } else {
-    void refreshManagedPlans();
-  }
-}
-
-function wirePlanPanelBody(
-  body: HTMLElement,
-  state: PlanPanelState | undefined,
-) {
-  const managedPlans =
-    managedPlansProjectId === activeProjectId ? managedPlanPaths : [];
-  body.innerHTML = renderPlanPanel(state, managedPlans);
-  for (const open of body.querySelectorAll<HTMLButtonElement>(
-    "[data-plan-open]",
-  )) {
-    open.onclick = () => void openManagedPlan(open.dataset.planOpen ?? "");
-  }
-  for (const remove of body.querySelectorAll<HTMLButtonElement>(
-    "[data-plan-delete]",
-  )) {
-    remove.onclick = () =>
-      void explorer.deleteManagedPlan(remove.dataset.planDelete ?? "");
-  }
-  const start = body.querySelector<HTMLButtonElement>("[data-plan-start]");
-  if (start && state) {
-    start.onclick = () =>
-      desktop.sendToChat("desktop/planAction", {
-        sessionId: state.sessionId,
-        action: "start",
-      });
-  }
-  for (const accept of body.querySelectorAll<HTMLButtonElement>(
-    "[data-plan-accept]",
-  )) {
-    accept.onclick = () => {
-      if (!state) return;
-      desktop.sendToChat("desktop/planAction", {
-        sessionId: state.sessionId,
-        action: "acceptReview",
-        taskId: accept.dataset.planAccept,
-        snapshot: accept.dataset.planSnapshot || undefined,
-      });
-    };
-  }
 }
 
 function chatCommand(messageType: string, data: unknown = undefined) {
@@ -2721,7 +2609,7 @@ diagnostics.installProblemCapture();
     }
   });
   desktop.onPlanState((state) => {
-    syncPlanPanel(state);
+    planning.syncPlanPanel(state);
   });
   desktop.onModelState((state) => settingsPanel.onModelState(state));
   settingsPanel.wireSettingsPage();
