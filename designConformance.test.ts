@@ -70,6 +70,7 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
   assert.equal(entry.classification, "proposed");
   assert.deepEqual(entry.components, [
     "gitPanel.ts",
+    "gitWiring.ts",
     "integration/operations.ts",
   ]);
   assert.deepEqual(entry.viewport, { height: 900, width: 1536 });
@@ -263,6 +264,10 @@ test("canonical registry copy is pinned to frontend source hash", () => {
     readFileSync("design/canonical-registry.json", "utf8"),
   );
   assert.equal(copy.source.repo, "bhomaidan1990/akho-frontend");
+  assert.equal(copy.source.path, "design/registry.json");
+  assert.match(copy.source.canonicalHash, /^[0-9a-f]{64}$/);
+  assert.equal(registry.owner, "akho-code-editor");
+  assert.equal(registry.schemaVersion, 1);
   assert.equal(copy.canonical.inventory.length, 67);
   assert.equal(copy.canonical.penpot.fileRevision, 90);
   assert.ok(registry.entries.every((e: any) => e.required === true));

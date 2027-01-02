@@ -265,6 +265,7 @@
       "component": "gitPanel.ts",
       "components": [
         "gitPanel.ts",
+        "gitWiring.ts",
         "integration/operations.ts"
       ],
       "designId": "editor.git.sourceControl",
