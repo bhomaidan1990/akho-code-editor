@@ -28,12 +28,12 @@ for (const entry of registry.entries) {
 
 test("editor.tabs.reviewMonaco review wiring exists", () => {
   assert.ok(workbench.includes("reviewBar"));
-  assert.ok(workbench.includes("visibleReview"));
+  assert.ok(readFileSync("reviewWiring.ts", "utf8").includes("visibleReview"));
 });
 
 test("editor.empty.mcpNotice notice wiring exists", () => {
-  assert.ok(workbench.includes("McpNoticeStore"));
-  assert.ok(workbench.includes("noticeGentle"));
+  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("McpNoticeStore"));
+  assert.ok(readFileSync("gentle.ts", "utf8").includes("noticeGentle"));
 });
 
 test("editor.planExecution.panel renders task states", () => {
@@ -53,8 +53,8 @@ test("editor.planExecution.panel renders task states", () => {
 
 test("editor.extras.previewAutocompleteBinary binary placeholder wiring", () => {
   assert.ok(index.includes('id="binary-preview" hidden role="status"'));
-  assert.ok(workbench.includes("view.binaryName.textContent = binary.path"));
-  assert.ok(workbench.includes("tab.binary"));
+  assert.ok(readFileSync("editorTabs.ts", "utf8").includes("view.binaryName.textContent = binary.path"));
+  assert.ok(readFileSync("editorTabs.ts", "utf8").includes("tab.binary"));
   assert.equal(completionEndColumn("a + b", "return ", 8), 8);
 });
 
@@ -99,17 +99,17 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
 
 test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
   assert.ok(index.includes('<main id="welcome">'));
-  assert.ok(workbench.includes("Folders you open appear here."));
-  assert.ok(workbench.includes("No model server models discovered yet"));
-  assert.ok(workbench.includes("Open model servers"));
+  assert.ok(readFileSync("workspace.ts", "utf8").includes("Folders you open appear here."));
+  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("No model server models discovered yet"));
+  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("Open model servers"));
   assert.ok(css.includes("background: var(--primary);"));
   assert.ok(css.includes("--primary: #128663;"));
 });
 
 test("editor.welcome.recentOnline recent, connected and attention states", () => {
-  assert.ok(workbench.includes("Remove ${entry.name} from list"));
+  assert.ok(readFileSync("workspace.ts", "utf8").includes("Remove ${entry.name} from list"));
   assert.ok(
-    workbench.includes(
+    readFileSync("settingsPanel.ts", "utf8").includes(
       "Discovered model servers. Pick a model in the chat composer.",
     ),
   );
@@ -128,14 +128,14 @@ test("editor.shell.terminalPanel raw PTY terminal", () => {
   assert.ok(index.includes("id=\"terminal-panes\""));
   assert.ok(index.includes("New terminal"));
   assert.ok(index.includes("Kill terminal"));
-  assert.ok(workbench.includes("terminalCreate"));
+  assert.ok(readFileSync("terminalPanel.ts", "utf8").includes("terminalCreate"));
 });
 
 test("editor.shell.logsPanel empty logs with copy and save", () => {
   assert.ok(index.includes('id="logs-copy"'));
   assert.ok(index.includes('id="logs-save"'));
   assert.ok(index.includes('aria-label="Logs"'));
-  assert.ok(workbench.includes("No log entries yet."));
+  assert.ok(readFileSync("diagnostics.ts", "utf8").includes("No log entries yet."));
 });
 
 test("welcome and shell boards record menubar as skipped Electron chrome", () => {

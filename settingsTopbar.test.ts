@@ -15,14 +15,34 @@ const hostApi = [
 ]
   .map((name) => readFileSync(new URL("./" + name, import.meta.url), "utf8"))
   .join("\n");
+const settings = readFileSync(
+  new URL("./settingsPanel.ts", import.meta.url),
+  "utf8",
+);
+const explorer = readFileSync(
+  new URL("./explorer.ts", import.meta.url),
+  "utf8",
+);
+const palette = readFileSync(
+  new URL("./palette.ts", import.meta.url),
+  "utf8",
+);
+const gitWiring = readFileSync(
+  new URL("./gitWiring.ts", import.meta.url),
+  "utf8",
+);
+const workspace = readFileSync(
+  new URL("./workspace.ts", import.meta.url),
+  "utf8",
+);
 const css = readFileSync(new URL("./workbench.css", import.meta.url), "utf8");
 
 test("Settings leaves the topbar controllable", () => {
   // Settings renders below the topbar, so inerting the whole app also
   // disabled the visible theme toggle, search, menus and project tabs.
   assert.doesNotMatch(workbench, /app\.inert\s*=/);
-  assert.match(workbench, /child\.id !== "topbar"/);
-  assert.match(workbench, /child\.inert = overlay === settings/);
+  assert.match(settings, /child\.id !== "topbar"/);
+  assert.match(settings, /child\.inert = overlay === settings/);
   assert.match(index, /id="settings"[^>]*>/);
   assert.match(index, /aria-modal="false"/);
 });
@@ -50,9 +70,9 @@ test("mode selector lives in chatbox, not topbar", () => {
 });
 
 test("disconnected SSH publishes zero models", () => {
-  assert.match(workbench, /SSH disconnected · 0 models/);
-  assert.match(workbench, /const stale = info\.providers\.filter/);
-  assert.match(workbench, /host\.connected/);
+  assert.match(settings, /SSH disconnected · 0 models/);
+  assert.match(settings, /const stale = info\.providers\.filter/);
+  assert.match(settings, /host\.connected/);
 });
 
 test("SSH devices are exposed disconnected to model picker with connect contract", () => {
@@ -61,9 +81,9 @@ test("SSH devices are exposed disconnected to model picker with connect contract
   assert.match(hostApi, /Disconnected · 0 models/);
   assert.match(hostApi, /modelIds/);
   assert.doesNotMatch(hostApi, /return this\.list\(\)/);
-  assert.match(workbench, /b\.source === "saved"/);
-  assert.match(workbench, /duplicateLocalProviderIds/);
-  assert.match(workbench, /localInference\?\.models/);
+  assert.match(settings, /b\.source === "saved"/);
+  assert.match(settings, /duplicateLocalProviderIds/);
+  assert.match(settings, /localInference\?\.models/);
 });
 
 test("command palette search is centered in top title bar", () => {
@@ -79,41 +99,41 @@ test("workspace tab is not in top bar, workspace is in explorer", () => {
 });
 
 test("open folder double-click browses into host folders", () => {
-  assert.match(workbench, /item\.ondblclick = \(\) => \{\s*if \(entry\.isDir\) void showOpenFolder\(entry\.path\);/);
-  assert.doesNotMatch(workbench, /ondblclick[\s\S]{0,120}openFolderEntry/);
-  assert.match(workbench, /double-click or Go browses/);
+  assert.match(workspace, /item\.ondblclick = \(\) => \{\s*if \(entry\.isDir\) void showOpenFolder\(entry\.path\);/);
+  assert.doesNotMatch(workspace, /ondblclick[\s\S]{0,120}openFolderEntry/);
+  assert.match(workspace, /double-click or Go browses/);
 });
 
 test("open folder honors typed and selected host paths", () => {
-  assert.match(workbench, /function folderBrowserOpenTarget/);
+  assert.match(workspace, /function folderBrowserOpenTarget/);
   assert.match(
-    workbench,
+    workspace,
     /return typed \|\| folderBrowserSelected \|\| folderBrowserPath;/,
   );
   assert.match(
-    workbench,
+    workspace,
     /folder-browser-input"\)\.value =\s*folderBrowserSelected \|\| folderBrowserPath;/,
   );
-  assert.match(workbench, /Open selected folder/);
+  assert.match(workspace, /Open selected folder/);
   assert.match(
-    workbench,
+    workspace,
     /folder-browser-open"\)\.onclick = \(\) =>\s*void openFolderEntry\(folderBrowserOpenTarget\(\)\);/,
   );
   assert.match(
-    workbench,
+    workspace,
     /event\.key === "Enter" && entry\.isDir[\s\S]{0,120}openFolderEntry\(entry\.path\)/,
   );
 });
 
 test("single folder replacement resets explorer git terminal and chat", () => {
   assert.doesNotMatch(workbench, /Switch to \$\{p\.name\}/);
-  assert.match(workbench, /async function confirmReplaceFolder/);
-  assert.match(workbench, /Save all and open/);
-  assert.match(workbench, /Discard unsaved and open/);
+  assert.match(workspace, /async function confirmReplaceFolder/);
+  assert.match(workspace, /Save all and open/);
+  assert.match(workspace, /Discard unsaved and open/);
   assert.match(workbench, /resetTerminals\(\);/);
-  assert.match(workbench, /gitState = undefined;/);
-  assert.match(workbench, /void refreshGit\(\);/);
-  assert.match(workbench, /open\.onclick = \(\) => void openFolderEntry\(entry\.path\);/);
+  assert.match(gitWiring, /gitState = undefined;/);
+  assert.match(workbench, /void gitWiring\.refreshGit\(\);/);
+  assert.match(workspace, /open\.onclick = \(\) => void openFolderEntry\(entry\.path\);/);
   assert.match(hostApi, /projects: active \? \[active\] : \[\]/);
   assert.match(hostApi, /reloadChatFrame\(id\)/);
   assert.match(hostApi, /method: "DELETE"/);
@@ -135,11 +155,11 @@ test("every shell form field has unique id, name and autocomplete", () => {
 
 test("Close Folder is disabled without an open workspace on every surface", () => {
   assert.match(index, /id="file-menu-close"[^>]*disabled/);
-  assert.match(workbench, /file-menu-close[\s\S]{0,160}\.disabled = !state\.activeId/);
-  assert.match(workbench, /label: "Close Folder",[\s\S]{0,220}disabled: !active/);
-  assert.match(workbench, /aria-disabled", String\(command\.disabled === true\)/);
-  assert.match(workbench, /if \(command\.disabled\) return;/);
-  assert.match(workbench, /\{ id: "close-folder", label: "Close Folder", disabled: !activeProjectId \}/);
+  assert.match(workspace, /file-menu-close[\s\S]{0,160}\.disabled = !state\.activeId/);
+  assert.match(explorer, /label: "Close Folder",[\s\S]{0,220}disabled: !deps\.getActiveProjectId\(\)/);
+  assert.match(palette, /aria-disabled", String\(command\.disabled === true\)/);
+  assert.match(palette, /if \(command\.disabled\) return;/);
+  assert.match(explorer, /\{ id: "close-folder", label: "Close Folder", disabled: !deps\.getActiveProjectId\(\) \}/);
   assert.match(css, /#palette-list li\.disabled/);
   assert.match(css, /\.file-menu button:hover:not\(:disabled\)/);
 });
@@ -162,7 +182,7 @@ test("Source Control rail is a narrow elegant icon only", () => {
   assert.match(button, /viewBox="0 0 22 30"/);
   assert.match(css, /\.git-rail-button svg \{ width: 22px; height: 30px; stroke-width: 1\.5; \}/);
   assert.match(css, /\.git-badge \{[\s\S]*?right: -14px;[\s\S]*?bottom: -6px;/);
-  assert.match(workbench, /Source Control, \$\{count\} changes/);
+  assert.match(readFileSync(new URL("./gitWiring.ts", import.meta.url), "utf8"), /Source Control, \$\{count\} changes/);
 });
 
 test("overlay Escape dismisses layered find and edit before closing", () => {
@@ -174,8 +194,8 @@ test("overlay Escape dismisses layered find and edit before closing", () => {
 });
 
 test("Settings local row dedupes Local, formats endpoint, probes status", () => {
-  assert.match(workbench, /dedupeLocalTitle\(/);
-  assert.match(workbench, /formatEndpointDisplay\(provider\.apiBase\)/);
-  assert.doesNotMatch(workbench, /\$\{provider\.apiBase \?\? host\}/);
-  assert.match(workbench, /provider\.provider === "llamarack"[\s\S]{0,400}desktop\.testProvider\(provider\.id\)/);
+  assert.match(settings, /dedupeLocalTitle\(/);
+  assert.match(settings, /formatEndpointDisplay\(provider\.apiBase\)/);
+  assert.doesNotMatch(settings, /\$\{provider\.apiBase \?\? host\}/);
+  assert.match(settings, /provider\.provider === "llamarack"[\s\S]{0,400}deps\.desktop\.testProvider\(provider\.id\)/);
 });
