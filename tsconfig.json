@@ -14,10 +14,16 @@
     "useDefineForClassFields": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": [],
+    "types": ["node"],
     "noUncheckedSideEffectImports": false,
     "jsx": "react-jsx"
   },
-  "include": ["*.ts", "*.tsx", "integration/*.ts"],
-  "exclude": ["*.test.ts", "integration/*.test.ts", "playwright.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "scripts/**/*.ts",
+    "designConformance.test.ts",
+    "e2e/**/*.ts",
+    "playwright.config.ts"
+  ]
 }

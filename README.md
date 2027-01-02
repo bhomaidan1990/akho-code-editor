@@ -33,7 +33,7 @@ npm start
 
 The editor is a browser UI client of akho-backend. Planning, routing,
 scheduling, persistence and execution authority stay in the backend.
-All backend HTTP and WebSocket access is contained in `hostApi.ts`;
+All backend HTTP and WebSocket access is contained in `src/integration/hostApi.ts`;
 no other source file references `/api/` endpoints.
 
 Endpoints used: `GET /api/capabilities`, `GET|POST /api/workspaces`
@@ -87,6 +87,5 @@ npm test
 npm run build
 ```
 
-Unit tests are discovered automatically from root `*.test.ts`
-files by the Node test runner; adding a test file needs no
-`package.json` edit.
+Unit tests are discovered from root `*.test.ts`, `src/**/*.test.ts`,
+and `scripts/**/*.test.ts` by the Node test runner.

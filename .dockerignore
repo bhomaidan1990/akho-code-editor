@@ -3,5 +3,5 @@ dist
 .git
 e2e
 design
-*.test.ts
+**/*.test.ts
 playwright.config.ts
