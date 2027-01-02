@@ -256,3 +256,186 @@ test("Settings Models ai-pc Connect click posts ssh connect and shows Connecting
   await expect(page.locator("#ssh-hosts")).not.toContainText("fleet-a");
   expect(errors).toEqual([]);
 });
+
+
+async function mockWorkspace(page: any, files: Record<string, string>) {
+  await page.route("**/chat/**", (route: any) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<html><body>chat</body></html>",
+    }),
+  );
+  await page.route("**/api/**", async (route: any) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    let body: unknown = {};
+    if (path === "/api/workspaces") {
+      body = {
+        workspaces: [{ id: "ws1", path: "/workspace/demo", name: "demo" }],
+      };
+    } else if (path === "/api/workspaces/ws1/files") {
+      body = {
+        entries: Object.keys(files).map((name) => ({ name, isDir: false })),
+      };
+    } else if (path === "/api/workspaces/ws1/file") {
+      body = { content: files[url.searchParams.get("path") ?? ""] ?? "" };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+}
+
+test("Monaco TS worker loads beside the bundle and Problems states no language server", async ({
+  page,
+}) => {
+  const workers: { url: string; status: number }[] = [];
+  page.on("response", (response) => {
+    if (/\.worker\.js($|\?)/.test(response.url())) {
+      workers.push({ url: response.url(), status: response.status() });
+    }
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await mockWorkspace(page, {
+    "main.ts": "const answer: number = 42;\n",
+    "broken.ts": "const broken: number = ;\n",
+  });
+  await page.goto("/");
+  await page.locator('#tree .node[data-path="main.ts"]').click();
+  await expect(page.locator("#editor")).toContainText("answer");
+  await page.locator('[data-panel="problems"]').click();
+  await expect(page.locator("#panel-problems")).toBeVisible();
+  await expect(page.locator("#problems-list")).toContainText(
+    "No language server is connected.",
+  );
+  await page.locator('#tree .node[data-path="broken.ts"]').click();
+  await expect(page.locator("#editor")).toContainText("broken");
+  await expect
+    .poll(() => workers.some((w) => w.url.includes("ts.worker.js")), {
+      timeout: 15000,
+    })
+    .toBe(true);
+  expect(workers.every((w) => w.status === 200)).toBe(true);
+  await expect(page.locator("#problems-list")).toContainText("broken.ts", {
+    timeout: 15000,
+  });
+  expect(errors).toEqual([]);
+});
+
+test("narrow viewport keeps a usable editor pane without horizontal overflow", async ({
+  page,
+}) => {
+  await mockWorkspace(page, { "main.ts": "const answer: number = 42;\n" });
+  await page.goto("/");
+  await page.locator('#tree .node[data-path="main.ts"]').click();
+  await expect(page.locator("#editor")).toContainText("answer");
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect(page.locator("#editor")).toContainText("answer");
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            document.getElementById("editor-pane")!.getBoundingClientRect()
+              .width,
+        ),
+      { timeout: 5000 },
+    )
+    .toBeGreaterThanOrEqual(320);
+  const layout = await page.evaluate(() => {
+    const editor = document.getElementById("editor-pane")!;
+    const chat = document.getElementById("chat-slot")!;
+    return {
+      editorWidth: editor.getBoundingClientRect().width,
+      chatWidth: chat.getBoundingClientRect().width,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(layout.editorWidth).toBeGreaterThanOrEqual(320);
+  expect(layout.chatWidth).toBeGreaterThanOrEqual(240);
+  expect(layout.overflow).toBeLessThanOrEqual(0);
+});
+
+test("review diff renders bounded and inline at narrow width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  const lines = Array.from({ length: 2000 }, (_, i) => `export const v${i} = ${i};`);
+  const original = lines.join("\n") + "\n";
+  const modified =
+    lines.map((line, i) => (i === 1000 ? "export const v1000 = 9999;" : line)).join("\n") +
+    "\n";
+  await page.routeWebSocket("**/ws**", (ws) => {
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      ws.send(
+        JSON.stringify({
+          messageType: msg.messageType,
+          messageId: msg.messageId,
+          data: {},
+        }),
+      );
+    });
+    setTimeout(() => {
+      ws.send(
+        JSON.stringify({
+          messageType: "desktop/applyState",
+          messageId: "apply-1",
+          data: {
+            streamId: "stream-1",
+            txId: "tx-1",
+            status: "done",
+            filepath: "main.ts",
+            originalFileContent: original,
+            fileContent: modified,
+          },
+        }),
+      );
+      ws.send(
+        JSON.stringify({
+          messageType: "desktop/openFile",
+          messageId: "open-1",
+          data: { filepath: "main.ts", txId: "tx-1" },
+        }),
+      );
+    }, 300);
+  });
+  await mockWorkspace(page, { "main.ts": original });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.goto("/");
+  const started = Date.now();
+  await expect(page.locator("#diff-editor")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.locator("#diff-editor")).toBeVisible();
+  await expect(page.locator("#review-file")).toContainText("main.ts");
+  await expect(page.locator("#review-stats")).not.toHaveText("", {
+    timeout: 10000,
+  });
+  expect(Date.now() - started).toBeLessThan(10000);
+  const inline = await page.evaluate(() => {
+    const diff = document.getElementById("diff-editor")!;
+    const originalPane = diff.querySelector<HTMLElement>(
+      ".original-in-monaco-diff-editor",
+    );
+    return {
+      width: diff.getBoundingClientRect().width,
+      originalDisplay: originalPane
+        ? getComputedStyle(originalPane).display
+        : "missing",
+      originalWidth: originalPane?.getBoundingClientRect().width ?? -1,
+    };
+  });
+  expect(inline.width).toBeLessThan(900);
+  expect(
+    inline.originalDisplay === "none" ||
+      inline.originalWidth < inline.width / 4,
+    JSON.stringify(inline),
+  ).toBe(true);
+  expect(errors).toEqual([]);
+});
