@@ -898,7 +898,7 @@ export function createEditorTabs(deps: EditorTabsDeps) {
       close.tabIndex = -1;
       close.setAttribute(
         "aria-label",
-        "Close deps.getReview() " + path + " " + (index + 1),
+        "Close review " + path + " " + (index + 1),
       );
       close.onclick = (event) => {
         event.stopPropagation();
@@ -917,8 +917,8 @@ export function createEditorTabs(deps: EditorTabsDeps) {
     const closeAll = element("button", "review-close-all", "Close all");
     closeAll.type = "button";
     closeAll.tabIndex = -1;
-    closeAll.setAttribute("aria-label", "Close all deps.getReview() tabs");
-    closeAll.title = "Close all deps.getReview() tabs; pending edits stay open";
+    closeAll.setAttribute("aria-label", "Close all review tabs");
+    closeAll.title = "Close all review tabs; pending edits stay open";
     closeAll.onclick = deps.closeAllReviewTabs;
     if (reviewTabsEl) {
       reviewTabsEl.onkeydown = (event) => {

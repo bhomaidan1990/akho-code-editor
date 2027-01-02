@@ -7,7 +7,6 @@ import type {
   SshConnection,
 } from "./hostApi.ts";
 import { byId, element } from "./dom.ts";
-import { askGentle, noticeGentle } from "./gentle.ts";
 import {
   dedupeLocalTitle,
   formatEndpointDisplay,
@@ -2043,8 +2042,6 @@ export function createSettingsPanel(deps: SettingsDeps) {
       }
     };
   }
-
-  type SidebarPanel = "explorer" | "git";
 
   return {
     openSettings,

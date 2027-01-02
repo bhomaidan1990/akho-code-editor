@@ -1,25 +1,7 @@
-import type {
-  ApplyState,
-  ChatModel,
-  ChatModels,
-  HostApi,
-  GitFileChange,
-  GitRequest,
-  GitResult,
-  GitState,
-  ModelState,
-  PlaintextSecretInfo,
-  PlanPanelState,
-  ProjectState,
-  ProviderInfo,
-  ReviewState,
-  ShellOutcome,
-  SshConnection,
-  WorkspaceSearchResult,
-} from "./hostApi";
+import type { ProjectState } from "./hostApi";
 import { createHostApi } from "./hostApi";
 import * as monaco from "monaco-editor/editor";
-import "monaco-editorTabs.getEditor()/features/register.all";
+import "monaco-editor/features/register.all";
 import {
   css,
   html,
@@ -35,7 +17,7 @@ import "monaco-editor/languages/definitions/typescript/register";
 
 import "./workbench.css";
 import { completionEndColumn } from "./autocomplete";
-import { byId, element } from "./dom";
+import { byId } from "./dom";
 import { createDiagnostics } from "./diagnostics";
 import { createPalette, type PaletteCommand } from "./palette";
 import { createTerminalPanel } from "./terminalPanel";
@@ -46,7 +28,7 @@ import { createWorkspace } from "./workspace";
 import { createSettingsPanel } from "./settingsPanel";
 import { createPlanning } from "./planning";
 import { createEditorTabs } from "./editorTabs";
-import { askGentle, askGentleInput, noticeGentle, type GentleChoice } from "./gentle";
+import { noticeGentle } from "./gentle";
 import {
   DEFAULT_EDITOR_PREFERENCES,
   readEditorPreferences,
@@ -54,110 +36,14 @@ import {
   type EditorPreferences,
 } from "./editorPreferences";
 import { workerFileForLabel } from "./monacoWorkers";
-import {
-  activateEditorGroup,
-  addEditorTab,
-  closeEditorGroup,
-  closeEditorTab,
-  createEditorGroupsState,
-  focusNextEditorGroup,
-  getEditorGroup,
-  groupsContainingTab,
-  listEditorGroups,
-  moveEditorTab,
-  resizeEditorSplit,
-  splitActiveEditorGroup,
-  type EditorGroupsState,
-} from "./editorGroups";
-import { EditorGroupViewStateStore } from "./editorGroupViewState";
-import {
-  NavigationHistory,
-  type NavigationLocation,
-} from "./navigationHistory";
-import { fileIcon, folderIcon } from "./icons";
-import {
-  dedupeLocalTitle,
-  formatEndpointDisplay,
-  isPlaceholderModelAlias,
-  modelDisplayName,
-  modelDisplayNames,
-  scrubPlaceholderAliases,
-  sidebarModelLocation,
-  type ModelIdentity,
-} from "./modelLocation";
-import {
-  sshApprovalNotice,
-  sshStatusDetail,
-  sshToggleLabel,
-  toggleSshMachine,
-} from "./sshStatus";
-import {
-  collectModelOverrides,
-  mergeOverrideRowValues,
-  modelsForOverrideRows,
-  type OverrideRowValues,
-} from "./modelOverrides";
+import { getEditorGroup, listEditorGroups } from "./editorGroups";
 import { renderPdf } from "./pdfPreview";
-import {
-  OllamaParallelLoadGate,
-  OllamaParallelSaveGate,
-  ollamaParallelErrorStatus,
-  ollamaParallelLoadStatus,
-  ollamaParallelResultMatches,
-  ollamaParallelSaveStatus,
-  validateOllamaParallelSettings,
-} from "./ollamaParallelSettings.ts";
-import {
-  isManagedPlanPath,
-  managedPlanDeleteWarning,
-  managedPlanRelativePath,
-  planMarkdownStatus,
-  renderPlanPreview,
-} from "./planPreview";
-import { renderPlanPanel } from "./planPanel";
-import { reviewKey, saveTab, sessionReviews, type Tab } from "./review";
-import {
-  collectWorkspaceFiles,
-  filterSettings,
-  filterWorkspaceFiles,
-} from "./searchSettings";
-import { parseArgvInput } from "./shellPanelInput";
-import {
-  addProblem,
-  ansiSegments,
-  filterLogEntries,
-  formatLogEntries,
-  logSegments,
-  logSources,
-  parseLogEntries,
-  type LogEntry,
-  type LogSeverity,
-  matchProblemsInText,
-  problemCounts,
-  replaceProblemsBySource,
-  toolStatusProblems,
-  type ProblemDiagnostic,
-} from "./problems";
-import { gitBadgeCount, refreshedGitDiff, renderGitPanel } from "./gitPanel";
+import type { ProblemDiagnostic } from "./problems";
 import {
   mountEditorGroupLayout,
   mountWorkspaceSplit,
-  type EditorGroupLayout,
   type WorkspaceSplit,
 } from "./workspaceSplit";
-import { savedLine } from "./settingsStatus";
-import {
-  explorerAncestorDirectories,
-  explorerChildPath,
-  explorerDirectoryForEntry,
-  explorerParentDirectory,
-  isSingleFileName,
-} from "./explorerFileOperations";
-import {
-  McpNoticeStore,
-  mcpNoticeAutoDismissMs,
-  type McpNotice,
-} from "./mcpNotices";
 
 const desktop = createHostApi();
 const diagnostics = createDiagnostics({
@@ -371,8 +257,8 @@ monaco.editor.defineTheme("continue-dark", {
   inherit: true,
   rules: [],
   colors: {
-    "editorTabs.getEditor().background": "#0f1115",
-    "editorTabs.getEditor().lineHighlightBackground": "#151920",
+    "editor.background": "#0f1115",
+    "editor.lineHighlightBackground": "#151920",
     "editorLineNumber.foreground": "#4a5163",
     "editorLineNumber.activeForeground": "#8b93a7",
     "editorGutter.background": "#0f1115",
@@ -389,8 +275,8 @@ monaco.editor.defineTheme("continue-light", {
   inherit: true,
   rules: [],
   colors: {
-    "editorTabs.getEditor().background": "#f6f7fb",
-    "editorTabs.getEditor().lineHighlightBackground": "#eef0f6",
+    "editor.background": "#f6f7fb",
+    "editor.lineHighlightBackground": "#eef0f6",
     "editorLineNumber.foreground": "#a0a7b8",
     "editorLineNumber.activeForeground": "#4a5163",
     "editorGutter.background": "#f6f7fb",
@@ -454,8 +340,8 @@ void document.fonts
 
 const app = byId<HTMLDivElement>("app");
 const chatSlot = byId("chat-slot");
-const editorHost = byId<HTMLDivElement>("editorTabs.getEditor()");
-const diffHost = byId<HTMLDivElement>("diff-editorTabs.getEditor()");
+const editorHost = byId<HTMLDivElement>("editor");
+const diffHost = byId<HTMLDivElement>("diff-editor");
 const tabsEl = byId<HTMLDivElement>("tabs");
 const reviewBar = byId<HTMLDivElement>("review-bar");
 const tree = byId("tree");
@@ -971,53 +857,53 @@ async function commandsFor(): Promise<PaletteCommand[]> {
             hint: "Ctrl H",
             run: () =>
               void editorTabs.getEditor()
-                ?.getAction("editorTabs.getEditor().action.startFindReplaceAction")
+                ?.getAction("editor.action.startFindReplaceAction")
                 ?.run(),
           },
           {
             label: "Go to Line",
             hint: "Ctrl G",
-            run: () => void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.gotoLine")?.run(),
+            run: () => void editorTabs.getEditor()?.getAction("editor.action.gotoLine")?.run(),
           },
           {
             label: "Go to Symbol in File",
             hint: "Ctrl Shift O",
             run: () =>
-              void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.quickOutline")?.run(),
+              void editorTabs.getEditor()?.getAction("editor.action.quickOutline")?.run(),
           },
           {
             label: "Go to Definition",
             hint: "F12",
             run: () =>
-              void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.revealDefinition")?.run(),
+              void editorTabs.getEditor()?.getAction("editor.action.revealDefinition")?.run(),
           },
           {
             label: "Peek Definition",
             hint: "Alt F12",
             run: () =>
-              void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.peekDefinition")?.run(),
+              void editorTabs.getEditor()?.getAction("editor.action.peekDefinition")?.run(),
           },
           {
             label: "Find References",
             hint: "Shift F12",
             run: () =>
-              void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.goToReferences")?.run(),
+              void editorTabs.getEditor()?.getAction("editor.action.goToReferences")?.run(),
           },
           {
             label: "Rename Symbol",
             hint: "F2",
-            run: () => void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.rename")?.run(),
+            run: () => void editorTabs.getEditor()?.getAction("editor.action.rename")?.run(),
           },
           {
             label: "Code Actions",
             hint: "Ctrl .",
-            run: () => void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.quickFix")?.run(),
+            run: () => void editorTabs.getEditor()?.getAction("editor.action.quickFix")?.run(),
           },
           {
             label: "Format Document",
             hint: "Shift Alt F",
             run: () =>
-              void editorTabs.getEditor()?.getAction("editorTabs.getEditor().action.formatDocument")?.run(),
+              void editorTabs.getEditor()?.getAction("editor.action.formatDocument")?.run(),
           },
         ]
       : []),
@@ -1304,7 +1190,7 @@ diagnostics.installProblemCapture();
   });
 
   const settleReview = reviewWiring.settleReview;
-  byId("hide-reviewWiring.getReview()").onclick = reviewWiring.hideReview;
+  byId("hide-review").onclick = reviewWiring.hideReview;
 
   byId("accept").onclick = () => settleReview(true);
   byId("reject").onclick = () => settleReview(false);
