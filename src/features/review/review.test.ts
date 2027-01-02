@@ -305,3 +305,16 @@ test("saving an image, pdf, binary or protected plan tab never writes", async ()
     assert.deepEqual(writes, []);
   }
 });
+
+test("changeAt finds the current change across a large diff", () => {
+  const changes = Array.from({ length: 1000 }, (_, i) => ({
+    originalStartLineNumber: i * 10 + 1,
+    originalEndLineNumber: i * 10 + 2,
+    modifiedStartLineNumber: i * 10 + 1,
+    modifiedEndLineNumber: i * 10 + 2,
+    charChanges: undefined,
+  }));
+  assert.equal(changeAt(changes as never, 1), 0);
+  assert.equal(changeAt(changes as never, 5001), 500);
+  assert.equal(changeAt(changes as never, 99999), 999);
+});

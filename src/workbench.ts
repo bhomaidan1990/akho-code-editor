@@ -49,7 +49,10 @@ import {
   writeEditorPreferences,
   type EditorPreferences,
 } from "./features/editor/editorPreferences.ts";
-import { configureMonaco } from "./features/editor/monacoWorkers.ts";
+import {
+  boundedDiffOptions,
+  configureMonaco,
+} from "./features/editor/monacoWorkers.ts";
 import { getEditorGroup, listEditorGroups } from "./features/editor/editorGroups.ts";
 import { renderPdf } from "./features/editor/pdfPreview.ts";
 import type { ProblemDiagnostic } from "./features/diagnostics/problems.ts";
@@ -125,7 +128,7 @@ const gitWiring = createGitWiring({
         ...editorOptions,
         readOnly: true,
         ignoreTrimWhitespace: false,
-        renderSideBySide: diffHost.clientWidth > 900,
+        ...boundedDiffOptions,
       });
     }
     editorTabs.getGroupHost().hidden = true;
@@ -157,7 +160,7 @@ const reviewWiring = createReviewWiring({
       ...editorOptions,
       readOnly: true,
       ignoreTrimWhitespace: false,
-      renderSideBySide: diffHost.clientWidth > 900,
+      ...boundedDiffOptions,
     }),
   createModel: (text, path) =>
     monaco.editor.createModel(text, editorTabs.languageFor(path)),

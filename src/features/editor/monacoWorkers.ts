@@ -20,6 +20,30 @@ export function workerFileForLabel(label: string): string {
   }
 }
 
+export function siblingAssetUrl(
+  file: string,
+  scriptSrc: string | undefined,
+  pageHref: string,
+): string {
+  return new URL(`./${file}`, scriptSrc || pageHref).href;
+}
+
+export function workbenchAssetUrl(file: string): string {
+  const script = document.querySelector<HTMLScriptElement>(
+    'script[src*="workbench.js"]',
+  );
+  return siblingAssetUrl(file, script?.src, location.href);
+}
+
+export const boundedDiffOptions = {
+  renderSideBySide: true,
+  useInlineViewWhenSpaceIsLimited: true,
+  renderSideBySideInlineBreakpoint: 900,
+  maxComputationTime: 5000,
+  maxFileSize: 50,
+  diffAlgorithm: "advanced",
+} as const;
+
 type MonacoLanguages =
   typeof import("monaco-editor/languages/features/register.all");
 
@@ -63,7 +87,7 @@ for (const defaults of [
 
 self.MonacoEnvironment = {
   getWorker: (_moduleId: string, label: string) =>
-    new Worker(new URL(`./${workerFileForLabel(label)}`, location.href)),
+    new Worker(workbenchAssetUrl(workerFileForLabel(label))),
 };
 
 monaco.editor.defineTheme("continue-dark", {

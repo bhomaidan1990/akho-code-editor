@@ -36,6 +36,7 @@ import {
   type Tab,
 } from "../review/review.ts";
 import type { EditorGroupLayout } from "../workspace/workspaceSplit.tsx";
+import { workspaceRelativePath } from "../workspace/explorerFileOperations.ts";
 
 export function extensionOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() ?? "";
@@ -210,12 +211,7 @@ export function createEditorTabs(deps: EditorTabsDeps) {
     const plain = path.startsWith("file://")
       ? decodeURIComponent(new URL(path).pathname)
       : path;
-    return (
-      managedPlanRelativePath(plain) ??
-      (plain.startsWith(workspacePath + "/")
-        ? plain.slice(workspacePath.length + 1)
-        : plain)
-    );
+    return managedPlanRelativePath(plain) ?? workspaceRelativePath(plain, workspacePath);
   }
 
   function cloneWithoutIds<T extends HTMLElement>(node: T): T {

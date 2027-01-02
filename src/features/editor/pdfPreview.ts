@@ -1,6 +1,7 @@
 import { getDocument, PDFWorker } from "pdfjs-dist";
+import { workbenchAssetUrl } from "./monacoWorkers.ts";
 
-const assets = new URL("./pdfjs/", location.href).href;
+const assets = workbenchAssetUrl("pdfjs/");
 let worker: PDFWorker | undefined;
 
 export function renderPdf(
@@ -8,7 +9,7 @@ export function renderPdf(
   data: Uint8Array,
   label: string,
 ): () => void {
-  worker ??= PDFWorker.create({ port: new Worker("./pdf.worker.js") });
+  worker ??= PDFWorker.create({ port: new Worker(workbenchAssetUrl("pdf.worker.js")) });
   const task = getDocument({
     data: data.slice(),
     worker,

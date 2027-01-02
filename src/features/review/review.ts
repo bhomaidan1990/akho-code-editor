@@ -81,12 +81,20 @@ export function reconcileReview(tab: Tab, state: ApplyState) {
 }
 
 export function changeAt(changes: editor.ILineChange[], line: number) {
-  const index = changes.findIndex(
-    (change) =>
-      line <=
-      Math.max(1, change.modifiedStartLineNumber, change.modifiedEndLineNumber),
-  );
-  return index < 0 ? changes.length - 1 : index;
+  let low = 0;
+  let high = changes.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    const change = changes[mid];
+    const end = Math.max(
+      1,
+      change.modifiedStartLineNumber,
+      change.modifiedEndLineNumber,
+    );
+    if (line <= end) high = mid;
+    else low = mid + 1;
+  }
+  return low < changes.length ? low : changes.length - 1;
 }
 
 function splitLines(content: string) {

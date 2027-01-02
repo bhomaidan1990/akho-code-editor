@@ -7,6 +7,7 @@ import {
   explorerDirectoryForEntry,
   explorerParentDirectory,
   isSingleFileName,
+  workspaceRelativePath,
 } from "./explorerFileOperations.ts";
 
 test("maps selected files to their containing directory", () => {
@@ -40,4 +41,13 @@ test("accepts a single file name and rejects path traversal or separators", () =
   assert.equal(isSingleFileName("src/main.ts"), false);
   assert.equal(isSingleFileName("src\\main.ts"), false);
   assert.equal(isSingleFileName(""), false);
+});
+
+test("workspace relative path fails closed on empty and nested roots", () => {
+  assert.equal(workspaceRelativePath("/project/src/main.ts", "/project"), "src/main.ts");
+  assert.equal(workspaceRelativePath("/project-extra/src/main.ts", "/project"), "/project-extra/src/main.ts");
+  assert.equal(workspaceRelativePath("/project/src/main.ts", ""), "/project/src/main.ts");
+  assert.equal(workspaceRelativePath("/project/src/main.ts", "/project/"), "src/main.ts");
+  assert.equal(workspaceRelativePath("/src/main.ts", "/"), "src/main.ts");
+  assert.equal(workspaceRelativePath("/project", "/project"), ".");
 });

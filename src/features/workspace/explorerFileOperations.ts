@@ -35,3 +35,16 @@ export function explorerAncestorDirectories(directory: string): string[] {
   }
   return ancestors;
 }
+
+export function workspaceRelativePath(
+  path: string,
+  workspacePath: string,
+): string {
+  const plain = path.replaceAll("\\", "/");
+  const rawRoot = workspacePath.replaceAll("\\", "/");
+  const root = rawRoot === "/" ? "/" : rawRoot.replace(/\/+$/, "");
+  if (!root) return plain;
+  if (plain === root) return ".";
+  const prefix = root === "/" ? "/" : `${root}/`;
+  return plain.startsWith(prefix) ? plain.slice(prefix.length) : plain;
+}
