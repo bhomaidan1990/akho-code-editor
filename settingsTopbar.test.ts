@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const workbench = readFileSync(
@@ -7,7 +7,14 @@ const workbench = readFileSync(
   "utf8",
 );
 const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const hostApi = readFileSync(new URL("./hostApi.ts", import.meta.url), "utf8");
+const hostApi = [
+  "hostApi.ts",
+  ...readdirSync(new URL("./integration", import.meta.url))
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => "integration/" + name),
+]
+  .map((name) => readFileSync(new URL("./" + name, import.meta.url), "utf8"))
+  .join("\n");
 const css = readFileSync(new URL("./workbench.css", import.meta.url), "utf8");
 
 test("Settings leaves the topbar controllable", () => {
