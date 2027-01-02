@@ -23,7 +23,6 @@ import {
   NavigationHistory,
   type NavigationLocation,
 } from "./navigationHistory.ts";
-import { renderPdf } from "./pdfPreview.ts";
 import {
   isManagedPlanPath,
   managedPlanRelativePath,
@@ -36,10 +35,7 @@ import {
   type ReviewTabState,
   type Tab,
 } from "./review.ts";
-import {
-  mountEditorGroupLayout,
-  type EditorGroupLayout,
-} from "./workspaceSplit.tsx";
+import type { EditorGroupLayout } from "./workspaceSplit.tsx";
 
 export function extensionOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() ?? "";
@@ -74,6 +70,8 @@ export interface EditorTabsDeps {
   pruneReviewProject: (projectId: string) => void;
   isPlanRunning: () => boolean;
   runShortcut: (command: string) => void;
+  mountLayout: (host: HTMLElement) => EditorGroupLayout;
+  renderPdf: typeof import("./pdfPreview.ts").renderPdf;
 }
 
 export function createEditorTabs(deps: EditorTabsDeps) {
@@ -271,7 +269,7 @@ export function createEditorTabs(deps: EditorTabsDeps) {
       view.pdfDispose?.();
       view.pdfTab = pdf;
       view.pdfDispose = pdf
-        ? renderPdf(view.pdfPreview, pdf.pdfData!, pdf.path)
+        ? deps.renderPdf(view.pdfPreview, pdf.pdfData!, pdf.path)
         : undefined;
     }
     view.imagePreview.hidden = !showImage;
@@ -648,7 +646,7 @@ export function createEditorTabs(deps: EditorTabsDeps) {
       empty: cloneWithoutIds(byId<HTMLDivElement>("empty-editor")),
     };
     createEditorGroupView("group-1");
-    editorGroupLayout = mountEditorGroupLayout(editorGroupHost);
+    editorGroupLayout = deps.mountLayout(editorGroupHost);
     syncEditorGroupLayout();
   }
 

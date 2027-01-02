@@ -324,6 +324,8 @@ const editorTabs = createEditorTabs({
   pruneReviewProject: (projectId) => reviewWiring.pruneProject(projectId),
   isPlanRunning: () => planning.isRunning(),
   runShortcut: (command) => runShortcut(command),
+  mountLayout: (host) => mountEditorGroupLayout(host),
+  renderPdf: (host, data, path) => renderPdf(host, data, path),
 });
 
 json.jsonDefaults.setDiagnosticsOptions({ validate: true });
