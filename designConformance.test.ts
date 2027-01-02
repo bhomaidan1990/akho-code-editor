@@ -96,7 +96,7 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
     [
       "src/integration/hostApi.ts",
       ...readdirSync("src/integration")
-        .filter((name) => name.endsWith(".ts"))
+        .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
         .map((name) => "src/integration/" + name),
     ].some((name) => readFileSync(name, "utf8").includes("deferred (501)")),
   );

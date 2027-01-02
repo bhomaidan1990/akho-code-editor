@@ -23,7 +23,7 @@ const explorer = readFileSync(
   "utf8",
 );
 const palette = readFileSync(
-  new URL("../navigation/palette.ts", import.meta.url),
+  new URL("../shared/palette.ts", import.meta.url),
   "utf8",
 );
 const gitWiring = readFileSync(

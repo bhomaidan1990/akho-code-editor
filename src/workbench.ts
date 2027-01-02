@@ -30,10 +30,10 @@ import "../styles/12-editor-groups.css";
 import "../styles/13-git.css";
 import "../styles/14-folder-browser.css";
 import "../styles/15-panel.css";
-import { completionEndColumn } from "./features/editor/autocomplete.ts";
+import { registerInlineCompletions } from "./features/editor/autocomplete.ts";
 import { byId } from "./features/shared/dom.ts";
 import { createDiagnostics } from "./features/diagnostics/diagnostics.ts";
-import { createPalette, type PaletteCommand } from "./features/navigation/palette.ts";
+import { createCommandsFor, createPalette } from "./features/shared/palette.ts";
 import { createTerminalPanel } from "./features/terminal/terminalPanel.ts";
 import { createGitWiring } from "./features/git/gitWiring.ts";
 import { createReviewWiring } from "./features/review/reviewWiring.ts";
@@ -49,7 +49,7 @@ import {
   writeEditorPreferences,
   type EditorPreferences,
 } from "./features/editor/editorPreferences.ts";
-import { workerFileForLabel } from "./features/editor/monacoWorkers.ts";
+import { configureMonaco } from "./features/editor/monacoWorkers.ts";
 import { getEditorGroup, listEditorGroups } from "./features/editor/editorGroups.ts";
 import { renderPdf } from "./features/editor/pdfPreview.ts";
 import type { ProblemDiagnostic } from "./features/diagnostics/problems.ts";
@@ -238,79 +238,22 @@ const editorTabs = createEditorTabs({
   renderPdf: (host, data, path) => renderPdf(host, data, path),
 });
 
-json.jsonDefaults.setDiagnosticsOptions({ validate: true });
-css.cssDefaults.setDiagnosticsOptions({ validate: true });
-css.scssDefaults.setDiagnosticsOptions({ validate: true });
-css.lessDefaults.setDiagnosticsOptions({ validate: true });
-void html;
-for (const defaults of [
-  typescript.typescriptDefaults,
-  typescript.javascriptDefaults,
-]) {
-  defaults.setDiagnosticsOptions({
-    noSemanticValidation: false,
-    noSyntaxValidation: false,
-  });
-  defaults.setCompilerOptions({
-    ...defaults.getCompilerOptions(),
-    allowJs: true,
-    checkJs: false,
-    strict: false,
-    noEmit: true,
-    skipLibCheck: true,
-  });
-  defaults.setModeConfiguration({
-    ...defaults.modeConfiguration,
-    hovers: false,
-    definitions: false,
-    references: false,
-    rename: false,
-    codeActions: false,
-    documentRangeFormattingEdits: false,
-    diagnostics: true,
-  });
-}
-
-self.MonacoEnvironment = {
-  getWorker: (_moduleId: string, label: string) =>
-    new Worker(new URL(`./${workerFileForLabel(label)}`, location.href)),
-};
-
-monaco.editor.defineTheme("continue-dark", {
-  base: "vs-dark",
-  inherit: true,
-  rules: [],
-  colors: {
-    "editor.background": "#0f1115",
-    "editor.lineHighlightBackground": "#151920",
-    "editorLineNumber.foreground": "#4a5163",
-    "editorLineNumber.activeForeground": "#8b93a7",
-    "editorGutter.background": "#0f1115",
-    "diffEditor.insertedTextBackground": "#3ecf8e22",
-    "diffEditor.removedTextBackground": "#f26d6d22",
-    "diffEditor.insertedLineBackground": "#3ecf8e14",
-    "diffEditor.removedLineBackground": "#f26d6d14",
-    "scrollbarSlider.background": "#262c3880",
-  },
+const commandsFor = createCommandsFor({
+  desktop,
+  workspace,
+  settingsPanel,
+  editorTabs,
+  diagnostics,
+  palette,
+  chatCommand,
+  toggleExplorer: () => toggleExplorer(),
+  showPanel: (panel) => showPanel(panel),
+  togglePanel: (panel) => togglePanel(panel),
+  persistEditorPreferences: (update) => persistEditorPreferences(update),
+  getEditorPreferences: () => editorPreferences,
 });
 
-monaco.editor.defineTheme("continue-light", {
-  base: "vs",
-  inherit: true,
-  rules: [],
-  colors: {
-    "editor.background": "#f6f7fb",
-    "editor.lineHighlightBackground": "#eef0f6",
-    "editorLineNumber.foreground": "#a0a7b8",
-    "editorLineNumber.activeForeground": "#4a5163",
-    "editorGutter.background": "#f6f7fb",
-    "diffEditor.insertedTextBackground": "#1f9d6326",
-    "diffEditor.removedTextBackground": "#d6454526",
-    "diffEditor.insertedLineBackground": "#1f9d6314",
-    "diffEditor.removedLineBackground": "#d6454514",
-    "scrollbarSlider.background": "#c3c9d680",
-  },
-});
+configureMonaco(monaco, { css, html, json, typescript });
 
 const lightScheme = window.matchMedia("(prefers-color-scheme: light)");
 const monacoTheme = () =>
@@ -413,79 +356,12 @@ desktop.onContextRequest((projectId, query) => {
   return {};
 });
 
-monaco.languages.registerInlineCompletionsProvider(
-  { scheme: "file" },
-  {
-    async provideInlineCompletions(model, position, context, token) {
-      if (!activeProjectId || model !== editorTabs.getActiveTab()?.model) return { items: [] };
-      const suggestion = context.selectedSuggestionInfo;
-      const [completion] = await desktop.complete(activeProjectId, {
-        isUntitledFile: false,
-        completionId: crypto.randomUUID(),
-        filepath: model.uri.toString(),
-        pos: { line: position.lineNumber - 1, character: position.column - 1 },
-        recentlyVisitedRanges: [],
-        recentlyEditedRanges: [],
-        manuallyPassFileContents: model.getValue(
-          monaco.editor.EndOfLinePreference.LF,
-        ),
-        selectedCompletionInfo: suggestion && {
-          text: suggestion.text,
-          range: {
-            start: {
-              line: suggestion.range.startLineNumber - 1,
-              character: suggestion.range.startColumn - 1,
-            },
-            end: {
-              line: suggestion.range.endLineNumber - 1,
-              character: suggestion.range.endColumn - 1,
-            },
-          },
-        },
-      });
-      if (!completion || token.isCancellationRequested) return { items: [] };
-      const { text: insertText, replaces } = completion;
-      if (replaces) {
-        const endLine = replaces.startLine + replaces.text.split("\n").length;
-        const range = model.validateRange(
-          new monaco.Range(
-            replaces.startLine + 1,
-            1,
-            endLine,
-            Number.MAX_SAFE_INTEGER,
-          ),
-        );
-        const current = model.getValueInRange(
-          range,
-          monaco.editor.EndOfLinePreference.LF,
-        );
-        if (current !== replaces.text || insertText === current) {
-          return { items: [] };
-        }
-        return { items: [{ insertText, range, isInlineEdit: true }] };
-      }
-      if (!insertText) return { items: [] };
-      return {
-        items: [
-          {
-            insertText,
-            range: new monaco.Range(
-              position.lineNumber,
-              position.column,
-              position.lineNumber,
-              completionEndColumn(
-                insertText,
-                model.getLineContent(position.lineNumber),
-                position.column,
-              ),
-            ),
-          },
-        ],
-      };
-    },
-    disposeInlineCompletions() {},
-  },
-);
+registerInlineCompletions({
+  monaco,
+  desktop,
+  editorTabs,
+  getActiveProjectId: () => activeProjectId,
+});
 
 let chatBoundsFrame = 0;
 function syncChatBounds() {
@@ -722,227 +598,6 @@ function wirePanel() {
 function chatCommand(messageType: string, data: unknown = undefined) {
   settingsPanel.closeOverlays();
   desktop.sendToChat(messageType, data);
-}
-
-async function commandsFor(): Promise<PaletteCommand[]> {
-  const [state, recent] = await Promise.all([
-    desktop.projects(),
-    desktop.recent(),
-  ]);
-  const active = state.projects.find((p) => p.id === state.activeId);
-  const inProject = !!active;
-  return [
-    {
-      label: "Open Folder...",
-      hint: "Ctrl O",
-      run: () => workspace.showOpenFolder(),
-    },
-    {
-      label: "Close Folder",
-      hint: active
-        ? (active.displayPath ?? active.hostPath ?? active.path)
-        : "No folder open",
-      disabled: !active,
-      run: () => {
-        if (active) void workspace.closeFolder(active);
-      },
-    },
-    ...(inProject
-      ? [
-          {
-            label: "New Chat",
-            hint: "Ctrl N",
-            run: () => chatCommand("newSession"),
-          },
-          {
-            label: "Chat History",
-            hint: "Ctrl H",
-            run: () =>
-              chatCommand("navigateTo", { path: "/history", toggle: true }),
-          },
-          ...settingsPanel.getSettingsButtons()
-            .filter((button) => button.dataset.configTab)
-            .map((button) => ({
-              label: button.textContent!.trim(),
-              run: () => settingsPanel.openSettings(button),
-            })),
-          { label: "Toggle Explorer", hint: "Ctrl B", run: toggleExplorer },
-        ]
-      : []),
-    ...(inProject
-      ? [
-          {
-            label: "Search Workspace",
-            hint: "Ctrl Shift F",
-            run: palette.openWorkspaceSearch,
-          },
-          {
-            label: "Problems",
-            hint: "Ctrl Shift M",
-            run: () => showPanel("problems"),
-          },
-          {
-            label: "Back",
-            hint: "Alt Left",
-            run: () => editorTabs.navigateHistory("back"),
-          },
-          {
-            label: "Forward",
-            hint: "Alt Right",
-            run: () => editorTabs.navigateHistory("forward"),
-          },
-          {
-            label: "Toggle Word Wrap",
-            run: () =>
-              persistEditorPreferences({
-                wordWrap: editorPreferences.wordWrap === "on" ? "off" : "on",
-              }),
-          },
-          {
-            label: "Toggle Minimap",
-            run: () =>
-              persistEditorPreferences({ minimap: !editorPreferences.minimap }),
-          },
-          {
-            label: "Toggle Tab Size",
-            hint: "2 / 4 spaces",
-            run: () =>
-              persistEditorPreferences({
-                tabSize: editorPreferences.tabSize === 2 ? 4 : 2,
-              }),
-          },
-          {
-            label: "Increase Font Size",
-            run: () =>
-              persistEditorPreferences({
-                fontSize: Math.min(22, editorPreferences.fontSize + 1),
-              }),
-          },
-          {
-            label: "Decrease Font Size",
-            run: () =>
-              persistEditorPreferences({
-                fontSize: Math.max(11, editorPreferences.fontSize - 1),
-              }),
-          },
-          {
-            label: "Reset Editor Settings",
-            run: () => persistEditorPreferences(DEFAULT_EDITOR_PREFERENCES),
-          },
-
-          {
-            label: "Split Editor Right",
-            hint: "Ctrl \\",
-            run: () => editorTabs.splitEditorGroup("horizontal"),
-          },
-          {
-            label: "Split Editor Down",
-            run: () => editorTabs.splitEditorGroup("vertical"),
-          },
-          {
-            label: "Move Tab to Next Group",
-            run: () => editorTabs.moveActiveTabToNextGroup(),
-          },
-          {
-            label: "Focus Next Group",
-            run: () => editorTabs.focusEditorGroupRelative(1),
-          },
-          {
-            label: "Focus Previous Group",
-            run: () => editorTabs.focusEditorGroupRelative(-1),
-          },
-          {
-            label: "Close Editor Group",
-            run: () =>
-              void editorTabs.closeEditorGroupById(editorTabs.getGroupsState().activeGroupId),
-          },
-          {
-            label: "Quick Open",
-            hint: "Ctrl P",
-            run: palette.openQuickOpen,
-          },
-          {
-            label: "Find",
-            hint: "Ctrl F",
-            run: () => void editorTabs.getEditor()?.getAction("actions.find")?.run(),
-          },
-          {
-            label: "Replace",
-            hint: "Ctrl H",
-            run: () =>
-              void editorTabs.getEditor()
-                ?.getAction("editor.action.startFindReplaceAction")
-                ?.run(),
-          },
-          {
-            label: "Go to Line",
-            hint: "Ctrl G",
-            run: () => void editorTabs.getEditor()?.getAction("editor.action.gotoLine")?.run(),
-          },
-          {
-            label: "Go to Symbol in File",
-            hint: "Ctrl Shift O",
-            run: () =>
-              void editorTabs.getEditor()?.getAction("editor.action.quickOutline")?.run(),
-          },
-          {
-            label: "Go to Definition",
-            hint: "F12",
-            run: () =>
-              void editorTabs.getEditor()?.getAction("editor.action.revealDefinition")?.run(),
-          },
-          {
-            label: "Peek Definition",
-            hint: "Alt F12",
-            run: () =>
-              void editorTabs.getEditor()?.getAction("editor.action.peekDefinition")?.run(),
-          },
-          {
-            label: "Find References",
-            hint: "Shift F12",
-            run: () =>
-              void editorTabs.getEditor()?.getAction("editor.action.goToReferences")?.run(),
-          },
-          {
-            label: "Rename Symbol",
-            hint: "F2",
-            run: () => void editorTabs.getEditor()?.getAction("editor.action.rename")?.run(),
-          },
-          {
-            label: "Code Actions",
-            hint: "Ctrl .",
-            run: () => void editorTabs.getEditor()?.getAction("editor.action.quickFix")?.run(),
-          },
-          {
-            label: "Format Document",
-            hint: "Shift Alt F",
-            run: () =>
-              void editorTabs.getEditor()?.getAction("editor.action.formatDocument")?.run(),
-          },
-        ]
-      : []),
-    {
-      label: "Toggle Terminal",
-      hint: inProject ? "Ctrl `" : "Open a folder first",
-      run: () => togglePanel("terminal"),
-    },
-    { label: "Model Servers", hint: "Ctrl ,", run: settingsPanel.openSettings },
-    { label: "Show Logs", run: diagnostics.showLogs },
-    { label: "Home", run: () => desktop.activate(null) },
-    ...recent
-      .filter(
-        (r) =>
-          r.exists &&
-          !state.projects.some(
-            (p) => (p.displayPath ?? p.hostPath ?? p.path) === r.path,
-          ),
-      )
-      .map((r) => ({
-        label: `Open ${r.name}`,
-        hint: r.path,
-        run: () => workspace.openFolderEntry(r.path),
-      })),
-  ];
 }
 
 function focusNextPane() {

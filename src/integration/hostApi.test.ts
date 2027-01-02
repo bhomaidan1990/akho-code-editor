@@ -656,6 +656,7 @@ test("saveProvider SSH defaults to LlamaRack 8888 and accepts inferenceUrl", asy
     title: "gpu-box",
     ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
   });
+  assert.ok(result.warning);
   assert.match(result.warning, /SSH tunnel connected, 1 models/);
   const body = JSON.parse(
     fetchCalls.find((c) => c.path.endsWith("/api/ssh/connect")).body,
@@ -1178,6 +1179,7 @@ test("saveProvider SSH probes empty connect models, migrates replicas across tun
     title: "gpu-box",
     ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
   });
+  assert.ok(result.warning);
   assert.match(result.warning, /SSH tunnel connected, 2 models/);
   const probe = sent.find((m) => m.messageType === "config/testCustomProvider");
   assert.equal(probe.data.apiBase, "http://127.0.0.1:18250/v1/");
@@ -1211,6 +1213,7 @@ test("saveProvider SSH probes empty connect models, migrates replicas across tun
     title: "gpu-box",
     ssh: { mode: "managed", host: "gpu-box", autoConnect: false },
   });
+  assert.ok(empty.warning);
   assert.match(empty.warning, /no models/i);
   assert.ok(!empty.warning.startsWith("SSH tunnel connected"));
   sshConnectModels = ["remote-model"];
