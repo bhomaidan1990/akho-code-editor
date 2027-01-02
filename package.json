@@ -6,7 +6,7 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/serve-dist.mjs",
     "tsc:check": "tsc --noEmit",
-    "test": "node --test \"*.test.ts\"",
+    "test": "node --test \"*.test.ts\" \"src/**/*.test.ts\" \"scripts/**/*.test.ts\",
     "test:all": "npm test",
     "design:check": "node scripts/check-design-conformance.mjs",
     "test:e2e": "playwright test --config playwright.config.ts"

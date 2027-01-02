@@ -15,7 +15,7 @@ mkdirSync(outDir, { recursive: true });
 
 await esbuild.build({
   entryPoints: {
-    workbench: join(root, "workbench.ts"),
+    workbench: join(root, "src/workbench.ts"),
     "editor.worker": require.resolve("monaco-editor/editor/editor.worker.js"),
     "json.worker":
       require.resolve("monaco-editor/languages/features/json/json.worker.js"),

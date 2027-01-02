@@ -1,4 +1,4 @@
-import type { ApplyState, HostApi, ReviewState } from "./hostApi";
+import type { ApplyState, HostApi, ReviewState } from "../../integration/hostApi.ts";
 import type { editor } from "monaco-editor";
 
 export interface Tab {

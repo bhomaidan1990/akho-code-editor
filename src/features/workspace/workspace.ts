@@ -1,8 +1,8 @@
-import type { HostApi, ProjectState } from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
-import { askGentle, noticeGentle, type GentleChoice } from "./gentle.ts";
-import { fileIcon, folderIcon } from "./icons.ts";
-import { saveTab, type Tab } from "./review.ts";
+import type { HostApi, ProjectState } from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
+import { askGentle, noticeGentle, type GentleChoice } from "../shared/gentle.ts";
+import { fileIcon, folderIcon } from "../shared/icons.ts";
+import { saveTab, type Tab } from "../review/review.ts";
 
 export function folderBreadcrumbCrumbs(
   path: string,

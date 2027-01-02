@@ -1,10 +1,10 @@
-import { configValue, createApiClient } from "./integration/apiClient.ts";
-import { createChatBridgeModule } from "./integration/chatBridge.ts";
-import type { HostContext } from "./integration/context.ts";
-import { createFilesModule } from "./integration/files.ts";
-import { createOperationsModule } from "./integration/operations.ts";
-import { createProvidersModule } from "./integration/providers.ts";
-import { createSshModule } from "./integration/ssh.ts";
+import { configValue, createApiClient } from "./apiClient.ts";
+import { createChatBridgeModule } from "./chatBridge.ts";
+import type { HostContext } from "./context.ts";
+import { createFilesModule } from "./files.ts";
+import { createOperationsModule } from "./operations.ts";
+import { createProvidersModule } from "./providers.ts";
+import { createSshModule } from "./ssh.ts";
 import type {
   ApplyState,
   Handler,
@@ -15,9 +15,9 @@ import type {
   ProjectState,
   WorkbenchContext,
   WorkbenchQuery,
-} from "./integration/types.ts";
-import { createSocketChannel } from "./integration/websocket.ts";
-import { createWorkspaceModule } from "./integration/workspace.ts";
+} from "./types.ts";
+import { createSocketChannel } from "./websocket.ts";
+import { createWorkspaceModule } from "./workspace.ts";
 
 export type {
   ApplyState,
@@ -47,7 +47,7 @@ export type {
   SshHostInfo,
   SshStatus,
   WorkspaceSearchResult,
-} from "./integration/types.ts";
+} from "./types.ts";
 
 export function createHostApi(): HostApi {
   const backendUrl = configValue("backend").replace(/\/$/, "");

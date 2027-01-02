@@ -259,14 +259,14 @@
         "renderGroup(\"Staged Changes\"",
         "renderGroup(\"Changes\"",
         "renderGroup(\"Untracked\"",
-        "\u2191${state.ahead}",
+        "↑${state.ahead}",
         "deferred (501)"
       ],
-      "component": "gitPanel.ts",
+      "component": "src/features/git/gitPanel.ts",
       "components": [
-        "gitPanel.ts",
-        "gitWiring.ts",
-        "integration/operations.ts"
+        "src/features/git/gitPanel.ts",
+        "src/features/git/gitWiring.ts",
+        "src/integration/operations.ts"
       ],
       "designId": "editor.git.sourceControl",
       "domAnchor": "git-head",
@@ -398,9 +398,9 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts",
-        "workspace.ts",
-        "settingsPanel.ts"
+        "src/workbench.ts",
+        "src/features/workspace/workspace.ts",
+        "src/features/settings/settingsPanel.ts"
       ],
       "designId": "editor.welcome.emptyOffline",
       "domAnchor": "id=\"welcome\"",
@@ -471,9 +471,9 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts",
-        "settingsPanel.ts",
-        "workspace.ts"
+        "src/workbench.ts",
+        "src/features/settings/settingsPanel.ts",
+        "src/features/workspace/workspace.ts"
       ],
       "designId": "editor.welcome.recentOnline",
       "domAnchor": "id=\"recent\"",
@@ -547,7 +547,7 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "src/workbench.ts"
       ],
       "designId": "editor.shell.emptyPanelClosed",
       "domAnchor": "id=\"empty-editor\"",
@@ -620,9 +620,9 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts",
-        "shellPanelInput.ts",
-        "terminalPanel.ts"
+        "src/workbench.ts",
+        "src/features/terminal/shellPanelInput.ts",
+        "src/features/terminal/terminalPanel.ts"
       ],
       "designId": "editor.shell.terminalPanel",
       "domAnchor": "id=\"panel-terminal\"",
@@ -703,8 +703,8 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts",
-        "diagnostics.ts"
+        "src/workbench.ts",
+        "src/features/diagnostics/diagnostics.ts"
       ],
       "designId": "editor.shell.logsPanel",
       "domAnchor": "id=\"panel-logs\"",

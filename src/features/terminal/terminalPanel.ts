@@ -1,10 +1,10 @@
-import type { HostApi } from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
+import type { HostApi } from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
 import {
   ansiSegments,
   matchProblemsInText,
   type ProblemDiagnostic,
-} from "./problems.ts";
+} from "../diagnostics/problems.ts";
 
 export function stripAnsi(text: string): string {
   return text

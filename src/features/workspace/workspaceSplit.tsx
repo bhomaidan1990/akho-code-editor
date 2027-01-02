@@ -6,7 +6,7 @@ import {
   isEditorSplit,
   type EditorGroupsState,
   type EditorLayoutNode,
-} from "./editorGroups";
+} from "../editor/editorGroups.ts";
 
 interface WorkspacePanes {
   explorer: HTMLElement;

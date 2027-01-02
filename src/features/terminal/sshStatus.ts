@@ -1,9 +1,9 @@
-import type { SshHostInfo, SshStatus } from "./hostApi";
-import type { McpNotice } from "./mcpNotices";
+import type { SshHostInfo, SshStatus } from "../../integration/hostApi.ts";
+import type { McpNotice } from "../shared/mcpNotices.ts";
 import {
   isPlaceholderModelAlias,
   scrubPlaceholderAliases,
-} from "./modelLocation.ts";
+} from "../editor/modelLocation.ts";
 
 export function sshToggleLabel(status?: SshStatus): "Connect" | "Disconnect" {
   return status && status.state !== "failed" ? "Disconnect" : "Connect";

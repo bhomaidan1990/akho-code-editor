@@ -1,11 +1,11 @@
-import type { HostApi, PlanPanelState } from "./hostApi.ts";
-import { byId } from "./dom.ts";
+import type { HostApi, PlanPanelState } from "../../integration/hostApi.ts";
+import { byId } from "../shared/dom.ts";
 import { renderPlanPanel } from "./planPanel.ts";
 import {
   isManagedPlanPath,
   managedPlanRelativePath,
 } from "./planPreview.ts";
-import type { Tab } from "./review.ts";
+import type { Tab } from "../review/review.ts";
 
 export function managedPlanCandidates(
   entries: { name: string; isDir: boolean }[],

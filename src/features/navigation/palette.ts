@@ -1,9 +1,9 @@
-import type { HostApi, WorkspaceSearchResult } from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
+import type { HostApi, WorkspaceSearchResult } from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
 import {
   collectWorkspaceFiles,
   filterWorkspaceFiles,
-} from "./searchSettings.ts";
+} from "../settings/searchSettings.ts";
 
 export function filterPaletteCommands<T extends { label: string; hint?: string }>(
   commands: T[],

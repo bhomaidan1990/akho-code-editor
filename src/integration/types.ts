@@ -1,8 +1,8 @@
-import type { ModelIdentity } from "../modelLocation.ts";
+import type { ModelIdentity } from "../features/editor/modelLocation.ts";
 import type {
   OllamaParallelResult,
   OllamaParallelSettings,
-} from "../ollamaParallelSettings.ts";
+} from "../features/settings/ollamaParallelSettings.ts";
 
 export type { ModelIdentity };
 export type { OllamaParallelResult, OllamaParallelSettings };

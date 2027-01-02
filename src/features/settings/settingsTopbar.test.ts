@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const workbench = readFileSync(
-  new URL("./workbench.ts", import.meta.url),
+  new URL("../../workbench.ts", import.meta.url),
   "utf8",
 );
 const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
@@ -20,19 +20,19 @@ const settings = readFileSync(
   "utf8",
 );
 const explorer = readFileSync(
-  new URL("./explorer.ts", import.meta.url),
+  new URL("../workspace/explorer.ts", import.meta.url),
   "utf8",
 );
 const palette = readFileSync(
-  new URL("./palette.ts", import.meta.url),
+  new URL("../navigation/palette.ts", import.meta.url),
   "utf8",
 );
 const gitWiring = readFileSync(
-  new URL("./gitWiring.ts", import.meta.url),
+  new URL("../git/gitWiring.ts", import.meta.url),
   "utf8",
 );
 const workspace = readFileSync(
-  new URL("./workspace.ts", import.meta.url),
+  new URL("../workspace/workspace.ts", import.meta.url),
   "utf8",
 );
 const css = readdirSync(new URL("./styles", import.meta.url))
@@ -188,7 +188,7 @@ test("Source Control rail is a narrow elegant icon only", () => {
   assert.match(button, /viewBox="0 0 22 30"/);
   assert.match(css, /\.git-rail-button svg \{ width: 22px; height: 30px; stroke-width: 1\.5; \}/);
   assert.match(css, /\.git-badge \{[\s\S]*?right: -14px;[\s\S]*?bottom: -6px;/);
-  assert.match(readFileSync(new URL("./gitWiring.ts", import.meta.url), "utf8"), /Source Control, \$\{count\} changes/);
+  assert.match(readFileSync(new URL("../git/gitWiring.ts", import.meta.url), "utf8"), /Source Control, \$\{count\} changes/);
 });
 
 test("overlay Escape dismisses layered find and edit before closing", () => {

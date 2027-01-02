@@ -2,8 +2,8 @@
 
 Instructions for any agent working on akho-code-editor. Split from
 bhomaidan1990/akho `frontend/editor` with history preserved; Akho itself stays
-untouched. This repo is the browser code editor only: Monaco workbench at
-root, backend access through `hostApi.ts` over akho-backend HTTP/WebSocket.
+untouched. This repo is the browser code editor only: Monaco workbench in
+`src/workbench.ts`, backend access through `src/integration/hostApi.ts` over akho-backend HTTP/WebSocket.
 No shared package, no Electron or Desktop shell, no computer control, no LSP.
 Frontend, backend, and Chrome extension live in their own repos. Default
 branch is `devel`, protected, PR required.

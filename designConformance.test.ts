@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { completionEndColumn } from "./autocomplete.ts";
-import { renderPlanPanel } from "./planPanel.ts";
+import { completionEndColumn } from "./src/features/editor/autocomplete.ts";
+import { renderPlanPanel } from "./src/features/planning/planPanel.ts";
 
 const registry = JSON.parse(readFileSync("design/registry.json", "utf8"));
 const index = readFileSync("index.html", "utf8");
-const workbench = readFileSync("workbench.ts", "utf8");
+const workbench = readFileSync("src/workbench.ts", "utf8");
 const css = readdirSync("styles")
   .filter((name) => name.endsWith(".css"))
   .sort()
@@ -32,12 +32,12 @@ for (const entry of registry.entries) {
 
 test("editor.tabs.reviewMonaco review wiring exists", () => {
   assert.ok(workbench.includes("reviewBar"));
-  assert.ok(readFileSync("reviewWiring.ts", "utf8").includes("visibleReview"));
+  assert.ok(readFileSync("src/features/review/reviewWiring.ts", "utf8").includes("visibleReview"));
 });
 
 test("editor.empty.mcpNotice notice wiring exists", () => {
-  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("McpNoticeStore"));
-  assert.ok(readFileSync("gentle.ts", "utf8").includes("noticeGentle"));
+  assert.ok(readFileSync("src/features/settings/settingsPanel.ts", "utf8").includes("McpNoticeStore"));
+  assert.ok(readFileSync("src/features/shared/gentle.ts", "utf8").includes("noticeGentle"));
 });
 
 test("editor.planExecution.panel renders task states", () => {
@@ -57,8 +57,8 @@ test("editor.planExecution.panel renders task states", () => {
 
 test("editor.extras.previewAutocompleteBinary binary placeholder wiring", () => {
   assert.ok(index.includes('id="binary-preview" hidden role="status"'));
-  assert.ok(readFileSync("editorTabs.ts", "utf8").includes("view.binaryName.textContent = binary.path"));
-  assert.ok(readFileSync("editorTabs.ts", "utf8").includes("tab.binary"));
+  assert.ok(readFileSync("src/features/editor/editorTabs.ts", "utf8").includes("view.binaryName.textContent = binary.path"));
+  assert.ok(readFileSync("src/features/editor/editorTabs.ts", "utf8").includes("tab.binary"));
   assert.equal(completionEndColumn("a + b", "return ", 8), 8);
 });
 
@@ -69,9 +69,9 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
   assert.ok(entry);
   assert.equal(entry.classification, "proposed");
   assert.deepEqual(entry.components, [
-    "gitPanel.ts",
-    "gitWiring.ts",
-    "integration/operations.ts",
+    "src/features/git/gitPanel.ts",
+    "src/features/git/gitWiring.ts",
+    "src/integration/operations.ts",
   ]);
   assert.deepEqual(entry.viewport, { height: 900, width: 1536 });
   const byTrigger = Object.fromEntries(
@@ -90,31 +90,31 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
     "rebase",
   ])
     assert.equal(byTrigger[trigger], "SKIPPED", trigger);
-  const gitPanel = readFileSync("gitPanel.ts", "utf8");
+  const gitPanel = readFileSync("src/features/git/gitPanel.ts", "utf8");
   assert.ok(gitPanel.includes("renderGitPanel"));
   assert.ok(
     [
-      "hostApi.ts",
-      ...readdirSync("integration")
+      "src/integration/hostApi.ts",
+      ...readdirSync("src/integration")
         .filter((name) => name.endsWith(".ts"))
-        .map((name) => "integration/" + name),
+        .map((name) => "src/integration/" + name),
     ].some((name) => readFileSync(name, "utf8").includes("deferred (501)")),
   );
 });
 
 test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
   assert.ok(index.includes('<main id="welcome">'));
-  assert.ok(readFileSync("workspace.ts", "utf8").includes("Folders you open appear here."));
-  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("No model server models discovered yet"));
-  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("Open model servers"));
+  assert.ok(readFileSync("src/features/workspace/workspace.ts", "utf8").includes("Folders you open appear here."));
+  assert.ok(readFileSync("src/features/settings/settingsPanel.ts", "utf8").includes("No model server models discovered yet"));
+  assert.ok(readFileSync("src/features/settings/settingsPanel.ts", "utf8").includes("Open model servers"));
   assert.ok(css.includes("background: var(--primary);"));
   assert.ok(css.includes("--primary: #128663;"));
 });
 
 test("editor.welcome.recentOnline recent, connected and attention states", () => {
-  assert.ok(readFileSync("workspace.ts", "utf8").includes("Remove ${entry.name} from list"));
+  assert.ok(readFileSync("src/features/workspace/workspace.ts", "utf8").includes("Remove ${entry.name} from list"));
   assert.ok(
-    readFileSync("settingsPanel.ts", "utf8").includes(
+    readFileSync("src/features/settings/settingsPanel.ts", "utf8").includes(
       "Discovered model servers. Pick a model in the chat composer.",
     ),
   );
@@ -133,14 +133,14 @@ test("editor.shell.terminalPanel raw PTY terminal", () => {
   assert.ok(index.includes("id=\"terminal-panes\""));
   assert.ok(index.includes("New terminal"));
   assert.ok(index.includes("Kill terminal"));
-  assert.ok(readFileSync("terminalPanel.ts", "utf8").includes("terminalCreate"));
+  assert.ok(readFileSync("src/features/terminal/terminalPanel.ts", "utf8").includes("terminalCreate"));
 });
 
 test("editor.shell.logsPanel empty logs with copy and save", () => {
   assert.ok(index.includes('id="logs-copy"'));
   assert.ok(index.includes('id="logs-save"'));
   assert.ok(index.includes('aria-label="Logs"'));
-  assert.ok(readFileSync("diagnostics.ts", "utf8").includes("No log entries yet."));
+  assert.ok(readFileSync("src/features/diagnostics/diagnostics.ts", "utf8").includes("No log entries yet."));
 });
 
 test("welcome and shell boards record menubar as skipped Electron chrome", () => {

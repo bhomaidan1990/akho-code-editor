@@ -1,5 +1,5 @@
-import type { HostApi } from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
+import type { HostApi } from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
 import {
   addProblem,
   filterLogEntries,

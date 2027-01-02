@@ -5,8 +5,8 @@ import type {
   PlaintextSecretInfo,
   ProviderInfo,
   SshConnection,
-} from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
+} from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
 import {
   dedupeLocalTitle,
   formatEndpointDisplay,
@@ -16,19 +16,19 @@ import {
   scrubPlaceholderAliases,
   sidebarModelLocation,
   type ModelIdentity,
-} from "./modelLocation.ts";
+} from "../editor/modelLocation.ts";
 import {
   sshApprovalNotice,
   sshStatusDetail,
   sshToggleLabel,
   toggleSshMachine,
-} from "./sshStatus.ts";
+} from "../terminal/sshStatus.ts";
 import {
   collectModelOverrides,
   mergeOverrideRowValues,
   modelsForOverrideRows,
   type OverrideRowValues,
-} from "./modelOverrides.ts";
+} from "../editor/modelOverrides.ts";
 import {
   OllamaParallelLoadGate,
   OllamaParallelSaveGate,
@@ -44,7 +44,7 @@ import {
   McpNoticeStore,
   mcpNoticeAutoDismissMs,
   type McpNotice,
-} from "./mcpNotices.ts";
+} from "../shared/mcpNotices.ts";
 
 export function cleanEntryTitle(title: string, device?: string): string {
   let clean = title.replace(/ \(SSH: .+\)$/, "");

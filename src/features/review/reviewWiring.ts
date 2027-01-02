@@ -1,6 +1,6 @@
 import type * as monaco from "monaco-editor/editor";
-import type { ApplyState, HostApi, ReviewState } from "./hostApi.ts";
-import { byId } from "./dom.ts";
+import type { ApplyState, HostApi, ReviewState } from "../../integration/hostApi.ts";
+import { byId } from "../shared/dom.ts";
 import {
   changeAt,
   closeAllReviewTabs as closeAllReviewTabState,

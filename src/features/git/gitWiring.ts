@@ -5,8 +5,8 @@ import type {
   GitResult,
   GitState,
   HostApi,
-} from "./hostApi.ts";
-import { byId } from "./dom.ts";
+} from "../../integration/hostApi.ts";
+import { byId } from "../shared/dom.ts";
 import { gitBadgeCount, refreshedGitDiff, renderGitPanel } from "./gitPanel.ts";
 
 export interface GitDeps {

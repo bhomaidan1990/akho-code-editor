@@ -1,4 +1,4 @@
-import type { PlanPanelState } from "./hostApi";
+import type { PlanPanelState } from "../../integration/hostApi.ts";
 import { managedPlanId, managedPlanRelativePath } from "./planPreview.ts";
 
 const STATUS_LABELS = {

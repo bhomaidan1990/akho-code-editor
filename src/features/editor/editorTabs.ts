@@ -1,8 +1,8 @@
 import type * as monaco from "monaco-editor/editor";
-import type { ApplyState, HostApi, ProjectState, ReviewState } from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
-import { askGentle, noticeGentle } from "./gentle.ts";
-import { fileIcon } from "./icons.ts";
+import type { ApplyState, HostApi, ProjectState, ReviewState } from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
+import { askGentle, noticeGentle } from "../shared/gentle.ts";
+import { fileIcon } from "../shared/icons.ts";
 import {
   activateEditorGroup,
   addEditorTab,
@@ -27,15 +27,15 @@ import {
   isManagedPlanPath,
   managedPlanRelativePath,
   renderPlanPreview,
-} from "./planPreview.ts";
+} from "../planning/planPreview.ts";
 import {
   reviewKey,
   saveTab,
   sessionReviews,
   type ReviewTabState,
   type Tab,
-} from "./review.ts";
-import type { EditorGroupLayout } from "./workspaceSplit.tsx";
+} from "../review/review.ts";
+import type { EditorGroupLayout } from "../workspace/workspaceSplit.tsx";
 
 export function extensionOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() ?? "";

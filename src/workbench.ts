@@ -1,5 +1,5 @@
-import type { ProjectState } from "./hostApi";
-import { createHostApi } from "./hostApi";
+import type { ProjectState } from "./integration/hostApi.ts";
+import { createHostApi } from "./integration/hostApi.ts";
 import * as monaco from "monaco-editor/editor";
 import "monaco-editor/features/register.all";
 import {
@@ -30,34 +30,34 @@ import "./styles/12-editor-groups.css";
 import "./styles/13-git.css";
 import "./styles/14-folder-browser.css";
 import "./styles/15-panel.css";
-import { completionEndColumn } from "./autocomplete";
-import { byId } from "./dom";
-import { createDiagnostics } from "./diagnostics";
-import { createPalette, type PaletteCommand } from "./palette";
-import { createTerminalPanel } from "./terminalPanel";
-import { createGitWiring } from "./gitWiring";
-import { createReviewWiring } from "./reviewWiring";
-import { createExplorer } from "./explorer";
-import { createWorkspace } from "./workspace";
-import { createSettingsPanel } from "./settingsPanel";
-import { createPlanning } from "./planning";
-import { createEditorTabs } from "./editorTabs";
-import { noticeGentle } from "./gentle";
+import { completionEndColumn } from "./features/editor/autocomplete.ts";
+import { byId } from "./features/shared/dom.ts";
+import { createDiagnostics } from "./features/diagnostics/diagnostics.ts";
+import { createPalette, type PaletteCommand } from "./features/navigation/palette.ts";
+import { createTerminalPanel } from "./features/terminal/terminalPanel.ts";
+import { createGitWiring } from "./features/git/gitWiring.ts";
+import { createReviewWiring } from "./features/review/reviewWiring.ts";
+import { createExplorer } from "./features/workspace/explorer.ts";
+import { createWorkspace } from "./features/workspace/workspace.ts";
+import { createSettingsPanel } from "./features/settings/settingsPanel.ts";
+import { createPlanning } from "./features/planning/planning.ts";
+import { createEditorTabs } from "./features/editor/editorTabs.ts";
+import { noticeGentle } from "./features/shared/gentle.ts";
 import {
   DEFAULT_EDITOR_PREFERENCES,
   readEditorPreferences,
   writeEditorPreferences,
   type EditorPreferences,
-} from "./editorPreferences";
-import { workerFileForLabel } from "./monacoWorkers";
-import { getEditorGroup, listEditorGroups } from "./editorGroups";
-import { renderPdf } from "./pdfPreview";
-import type { ProblemDiagnostic } from "./problems";
+} from "./features/editor/editorPreferences.ts";
+import { workerFileForLabel } from "./features/editor/monacoWorkers.ts";
+import { getEditorGroup, listEditorGroups } from "./features/editor/editorGroups.ts";
+import { renderPdf } from "./features/editor/pdfPreview.ts";
+import type { ProblemDiagnostic } from "./features/diagnostics/problems.ts";
 import {
   mountEditorGroupLayout,
   mountWorkspaceSplit,
   type WorkspaceSplit,
-} from "./workspaceSplit";
+} from "./features/workspace/workspaceSplit.tsx";
 
 const app = byId<HTMLDivElement>("app");
 const chatSlot = byId("chat-slot");

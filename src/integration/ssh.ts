@@ -2,7 +2,7 @@ import {
   isPlaceholderModelAlias,
   modelDisplayName,
   modelDisplayNames,
-} from "../modelLocation.ts";
+} from "../features/editor/modelLocation.ts";
 import { fetchWithTimeout } from "./apiClient.ts";
 import type { HostContext, SshModule } from "./context.ts";
 import { normalizeModels } from "./providers.ts";

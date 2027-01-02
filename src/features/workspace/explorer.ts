@@ -1,7 +1,7 @@
-import type { HostApi, PlanPanelState } from "./hostApi.ts";
-import { byId, element } from "./dom.ts";
-import { askGentle, askGentleInput, noticeGentle, type GentleChoice } from "./gentle.ts";
-import { fileIcon, folderIcon } from "./icons.ts";
+import type { HostApi, PlanPanelState } from "../../integration/hostApi.ts";
+import { byId, element } from "../shared/dom.ts";
+import { askGentle, askGentleInput, noticeGentle, type GentleChoice } from "../shared/gentle.ts";
+import { fileIcon, folderIcon } from "../shared/icons.ts";
 import {
   explorerAncestorDirectories,
   explorerChildPath,
@@ -14,12 +14,12 @@ import {
   managedPlanDeleteWarning,
   managedPlanRelativePath,
   planMarkdownStatus,
-} from "./planPreview.ts";
+} from "../planning/planPreview.ts";
 import {
   groupsContainingTab,
   type EditorGroupsState,
-} from "./editorGroups.ts";
-import type { Tab } from "./review.ts";
+} from "../editor/editorGroups.ts";
+import type { Tab } from "../review/review.ts";
 
 export function matchPlanPath(
   activePath: string | undefined,

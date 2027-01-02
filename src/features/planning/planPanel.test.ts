@@ -118,7 +118,7 @@ test("retention list shows with no current plan, workbench wires open and delete
   assert.match(html, /data-plan-open="\.continue\/plans\/old-1\/PLAN\.md"/);
   assert.match(html, /data-plan-delete="\.continue\/plans\/old-1\/PLAN\.md"/);
   const workbench = readFileSync(
-    new URL("./workbench.ts", import.meta.url),
+    new URL("../../workbench.ts", import.meta.url),
     "utf8",
   );
   const planning = readFileSync(
@@ -134,11 +134,11 @@ test("retention list shows with no current plan, workbench wires open and delete
     /querySelectorAll<HTMLButtonElement>\(\s*"\[data-plan-delete\]"/,
   );
   assert.match(workbench, /editorTabs\.openManagedPlan/);
-  assert.match(readFileSync(new URL("./editorTabs.ts", import.meta.url), "utf8"), /ensureEditorVisible/);
-  assert.match(readFileSync(new URL("./editorTabs.ts", import.meta.url), "utf8"), /Could not open PLAN\.md/);
+  assert.match(readFileSync(new URL("../editor/editorTabs.ts", import.meta.url), "utf8"), /ensureEditorVisible/);
+  assert.match(readFileSync(new URL("../editor/editorTabs.ts", import.meta.url), "utf8"), /Could not open PLAN\.md/);
   assert.match(readFileSync(new URL("./planning.ts", import.meta.url), "utf8"), /refreshManagedPlans/);
   const explorer = readFileSync(
-    new URL("./explorer.ts", import.meta.url),
+    new URL("../workspace/explorer.ts", import.meta.url),
     "utf8",
   );
   assert.match(explorer, /desktop\/planAction"[\s\S]*action: "delete"/);

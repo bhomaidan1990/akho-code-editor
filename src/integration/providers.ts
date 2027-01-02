@@ -6,11 +6,11 @@ import {
   normalizeModelIdentity,
   scrubPlaceholderAliases,
   type ModelIdentity,
-} from "../modelLocation.ts";
+} from "../features/editor/modelLocation.ts";
 import {
   ollamaParallelSaveRequest,
   parseOllamaParallelResult,
-} from "../ollamaParallelSettings.ts";
+} from "../features/settings/ollamaParallelSettings.ts";
 import type { HostContext } from "./context.ts";
 import type { HostApi, LocalInferenceInfo, ProviderInfo } from "./types.ts";
 

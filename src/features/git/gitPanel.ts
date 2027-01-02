@@ -1,5 +1,5 @@
-import type { GitFileChange, GitRequest, GitResult, GitState } from "./hostApi";
-import { isManagedPlanPath } from "./planPreview.ts";
+import type { GitFileChange, GitRequest, GitResult, GitState } from "../../integration/hostApi.ts";
+import { isManagedPlanPath } from "../planning/planPreview.ts";
 
 interface GitGroups {
   staged: GitFileChange[];
