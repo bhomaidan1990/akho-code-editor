@@ -179,7 +179,7 @@ export function closeAllReviewTabs(): ReviewTabState {
   return { txIds: [], activeTxId: undefined };
 }
 
-export interface ReviewModelPair<
+interface ReviewModelPair<
   TModel extends { dispose(): void },
   TViewState = unknown,
 > {

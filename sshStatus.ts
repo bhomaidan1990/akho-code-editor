@@ -56,7 +56,7 @@ export function sshApprovalNotice(
   };
 }
 
-export interface SshToggleMachine {
+interface SshToggleMachine {
   host: string;
   label: string;
   connected: boolean;
@@ -66,7 +66,7 @@ export interface SshToggleMachine {
   remotePort?: number;
 }
 
-export interface SshToggleDesktop {
+interface SshToggleDesktop {
   connectSsh(
     host: string,
     disconnect?: boolean,

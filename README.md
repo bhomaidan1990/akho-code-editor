@@ -31,49 +31,53 @@ npm start
 
 ## Backend contract
 
-Built against akho-backend PR2 `71cc96a` (compose integration, editor
-endpoints) and PR3 `33f9db1` (plugins pin, no editor contract change):
-`GET /api/capabilities`, `GET /api/workspaces`, `POST /api/workspaces`,
+The editor is a browser UI client of akho-backend. Planning, routing,
+scheduling, persistence and execution authority stay in the backend.
+All backend HTTP and WebSocket access is contained in `hostApi.ts`;
+no other source file references `/api/` endpoints.
+
+Endpoints used: `GET /api/capabilities`, `GET|POST /api/workspaces`
+plus activate and delete variants, `GET /api/folders?path=...`,
 `GET /api/workspaces/:id/files`, `GET|PUT|PATCH|DELETE
-/api/workspaces/:id/file`, `GET /api/workspaces/:id/binary` (image/PDF
-base64), `POST /api/workspaces/:id/git`, shell argv
-`POST .../shell/argv` plus poll `GET .../shell/:runId` and
-`POST .../shell/cancel`, `GET /api/ssh/status`,
-`POST /api/ssh/connect`, and the `WS /ws?workspace=<id>` envelope
-protocol (`contracts/protocol.json` in akho-backend).
+/api/workspaces/:id/file`, image and PDF preview through the binary
+endpoint, `POST /api/workspaces/:id/git`, shell argv
+`POST .../shell/argv` plus poll `GET .../shell/:runId` and cancel,
+`GET /api/ssh/status`, `POST /api/ssh/connect`, `GET /api/logs`,
+`GET /api/tools-status`, `GET /api/secrets`, and the
+`WS /ws?workspace=<id>` envelope protocol for chat, plan, review,
+autocomplete and file-change events. Embedded chat is the `/chat/`
+iframe; the Caddy gateway injects the backend token server-side,
+never in the iframe URL or browser storage.
 
-Implemented in `hostApi.ts`: workspace list/register/activate, file
-list/read/write/create/rename/delete, image and PDF preview through the
-binary endpoint (png, jpg, jpeg, gif, webp, pdf; other image extensions
-surface the backend 415), client-side workspace search, autocomplete and
-chat/plan/review events over the WebSocket envelope, embedded chat
-(`/chat/` iframe, backend token injected by the Caddy gateway,
-never in the iframe URL or browser storage), provider settings via the
-backend `config/listCustomProviderModels`,
-`config/addCustomProviderModel`, `config/updateCustomProviderModel`,
-`config/removeCustomProviderModel`, and `config/testCustomProvider`
-messages, Ollama status probed through `config/testCustomProvider`
-against the configured Ollama `/v1` models endpoint, the git panel for
-local actions (`state`, `diff`, `commitDiff`, `stage`, `unstage`,
-`stageHunk`, `unstageHunk`, `commit`, `switchBranch`), and the shell
-panel in argv mode with cancel. Provider API keys are refused in the
-editor: akho-backend has no secret-store endpoint and rejects plaintext
-keys, so keys belong in backend environment secret references. The
-Ollama address saved in Settings is the editor-local probe address;
-backend `OLLAMA_URL` controls chat models.
+Local inference is LlamaRack (llama.cpp) by default, including SSH
+model servers on the configured remote port (8888 by default).
+Ollama is explicit legacy only: its Settings options stay hidden
+unless the legacy toggle is enabled or an existing explicit Ollama
+configuration is being edited, and `/api/ollama/parallel` is used
+only in that legacy path. Provider API keys are refused in the
+editor; keys belong in backend environment secret references.
 
-Deferred by akho-backend capability contract, surfaced in the UI with
-the backend reason and changing or running nothing: destructive and
+Deferred by backend capability contract, surfaced in the UI with the
+backend reason and changing or running nothing: destructive and
 network git actions (discard, delete untracked, discard hunk, fetch,
-pull, push, stash), raw shell, and SSH tunnel status/connect (SSH stays
-host-side, use a tunnel that ends on loopback). The editor checks
-`GET /api/capabilities` before deferred git, raw shell, and SSH
-provider actions, and also maps a backend `501` capability response to
-the same message if capabilities are unavailable. The editor image is a static asset server and has no backend credential
-or API proxy. Caddy injects the token only on backend-bound requests; the
-browser never receives it. Anyone who can reach the gateway can use the
-proxied backend, so keep the published gateway and frontend compatibility
+pull, push, stash) and raw shell. The editor checks
+`GET /api/capabilities` before deferred actions and also maps a
+backend `501` capability response to the same message if
+capabilities are unavailable. The editor image is a static asset
+server and has no backend credential or API proxy. Caddy injects
+the token only on backend-bound requests; the browser never
+receives it. Anyone who can reach the gateway can use the proxied
+backend, so keep the published gateway and frontend compatibility
 ports bound to loopback or a trusted network (Compose does this).
+
+## Scripts
+
+- `scripts/build.mjs`: build tooling, esbuild bundle into `dist/`.
+- `scripts/serve-dist.mjs`: runtime static server for `dist/`
+  in standalone development (`npm start`). The Docker image serves
+  the same `dist/` through nginx instead.
+- `scripts/check-design-conformance.mjs`: CI design gate
+  (`npm run design:check`), not build tooling.
 
 ## Test
 
@@ -82,3 +86,7 @@ npm run tsc:check
 npm test
 npm run build
 ```
+
+Unit tests are discovered automatically from root `*.test.ts`
+files by the Node test runner; adding a test file needs no
+`package.json` edit.

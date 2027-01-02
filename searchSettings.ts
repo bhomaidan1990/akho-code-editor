@@ -35,7 +35,7 @@ export function filterSettings(blocks: Iterable<Block>, query: string): string {
   return count === 1 ? "1 result" : `${count} results`;
 }
 
-export interface WorkspaceEntry {
+interface WorkspaceEntry {
   name: string;
   isDir: boolean;
 }

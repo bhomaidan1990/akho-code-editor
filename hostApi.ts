@@ -28,7 +28,7 @@ export interface Range {
   end: Position;
 }
 
-export interface AutocompleteInput {
+interface AutocompleteInput {
   isUntitledFile: boolean;
   completionId: string;
   filepath: string;
@@ -41,7 +41,7 @@ export interface AutocompleteInput {
   injectDetails?: string;
 }
 
-export interface CompletionSuggestion {
+interface CompletionSuggestion {
   text: string;
   replaces?: { startLine: number; text: string };
 }
@@ -52,13 +52,13 @@ export interface Problem {
   range: Range;
 }
 
-export type WorkbenchQuery =
+type WorkbenchQuery =
   | { kind: "current" }
   | { kind: "open" }
   | { kind: "problems"; fileUri?: string }
   | { kind: "terminal" };
 
-export interface WorkbenchContext {
+interface WorkbenchContext {
   current?: { path: string; contents: string; isUntitled: boolean };
   open?: string[];
   problems?: Problem[];
@@ -91,7 +91,7 @@ export interface ApplyState {
   txOutcome?: string;
 }
 
-export interface FolderListing {
+interface FolderListing {
   root: string;
   path: string;
   parent: string | null;
@@ -131,7 +131,7 @@ export interface ReviewState {
   txIds: string[];
 }
 
-export interface PlanPanelTaskState {
+interface PlanPanelTaskState {
   id: string;
   title: string;
   status: "pending" | "in_progress" | "completed" | "blocked";
@@ -214,7 +214,7 @@ export interface PlaintextSecretInfo {
   replacesExisting: boolean;
 }
 
-export interface LocalInferenceInfo {
+interface LocalInferenceInfo {
   provider: string;
   apiBase: string;
   hasKey: boolean;
@@ -224,7 +224,7 @@ export interface LocalInferenceInfo {
   modelInfo?: Record<string, ModelIdentity>;
 }
 
-export interface SettingsInfo {
+interface SettingsInfo {
   ollamaUrl: string;
   localInference?: LocalInferenceInfo;
   configPath: string;

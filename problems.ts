@@ -9,7 +9,7 @@ export interface ProblemDiagnostic {
   at?: number;
 }
 
-export function problemKey(problem: ProblemDiagnostic): string {
+function problemKey(problem: ProblemDiagnostic): string {
   return [
     problem.source,
     problem.severity,
@@ -87,7 +87,7 @@ export function matchProblemsInText(
   return problems;
 }
 
-export interface ToolStatus {
+interface ToolStatus {
   codeReview?: { state: string; detail: string; workspace?: string };
   github?: { state: string; detail: string; repo?: { owner: string; repo: string } | null };
 }
@@ -136,7 +136,7 @@ export function problemCounts(problems: ProblemDiagnostic[]) {
 }
 
 
-export interface PanelTextSegment {
+interface PanelTextSegment {
   text: string;
   className: string;
   style?: string;
@@ -237,7 +237,7 @@ export interface LogEntry {
   detail?: string;
 }
 
-export interface LogFilter {
+interface LogFilter {
   query?: string;
   severity?: LogSeverity | "all";
   source?: string;

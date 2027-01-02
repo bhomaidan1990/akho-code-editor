@@ -1,4 +1,4 @@
-export type PlanPreviewStatus =
+type PlanPreviewStatus =
   "pending" | "in_progress" | "completed" | "failed" | "blocked" | "skipped";
 
 /** Status text shown at the right of each plain task row. No icons. */
@@ -30,7 +30,7 @@ export function managedPlanRelativePath(
   return id ? `.continue/plans/${id}/PLAN.md` : undefined;
 }
 
-export interface ManagedPlanDeleteOptions {
+interface ManagedPlanDeleteOptions {
   active?: boolean;
   running?: boolean;
   status?: string;
@@ -115,7 +115,7 @@ function taskStatus(
  * comments are never shown. The result is read-only markup; editing
  * stays in the controlled plan flow, never in this preview.
  */
-export interface PlanPreviewOptions extends ManagedPlanDeleteOptions {
+interface PlanPreviewOptions extends ManagedPlanDeleteOptions {
   path?: string;
 }
 
