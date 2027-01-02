@@ -36,7 +36,7 @@ test("editor.tabs.reviewMonaco review wiring exists", () => {
 });
 
 test("editor.empty.mcpNotice notice wiring exists", () => {
-  assert.ok(workbench.includes("McpNoticeStore"));
+  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("McpNoticeStore"));
   assert.ok(readFileSync("gentle.ts", "utf8").includes("noticeGentle"));
 });
 
@@ -68,7 +68,11 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
   );
   assert.ok(entry);
   assert.equal(entry.classification, "proposed");
-  assert.deepEqual(entry.components, ["gitPanel.ts", "hostApi.ts"]);
+  assert.deepEqual(entry.components, [
+    "gitPanel.ts",
+    "gitWiring.ts",
+    "integration/operations.ts",
+  ]);
   assert.deepEqual(entry.viewport, { height: 900, width: 1536 });
   const byTrigger = Object.fromEntries(
     entry.transitions.map((t: any) => [t.trigger, t.status]),
@@ -260,6 +264,10 @@ test("canonical registry copy is pinned to frontend source hash", () => {
     readFileSync("design/canonical-registry.json", "utf8"),
   );
   assert.equal(copy.source.repo, "bhomaidan1990/akho-frontend");
+  assert.equal(copy.source.path, "design/registry.json");
+  assert.match(copy.source.canonicalHash, /^[0-9a-f]{64}$/);
+  assert.equal(registry.owner, "akho-code-editor");
+  assert.equal(registry.schemaVersion, 1);
   assert.equal(copy.canonical.inventory.length, 67);
   assert.equal(copy.canonical.penpot.fileRevision, 90);
   assert.ok(registry.entries.every((e: any) => e.required === true));
