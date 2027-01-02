@@ -265,7 +265,7 @@
       "component": "gitPanel.ts",
       "components": [
         "gitPanel.ts",
-        "hostApi.ts"
+        "integration/operations.ts"
       ],
       "designId": "editor.git.sourceControl",
       "domAnchor": "git-head",
