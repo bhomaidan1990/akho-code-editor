@@ -110,7 +110,19 @@ export function mountWorkspaceSplit(
     ]);
     return true;
   };
-  new ResizeObserver(() => fitEditor()).observe(host);
+  let fitQueued = false;
+  const scheduleFit = () => {
+    if (fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        fitQueued = false;
+        fitEditor();
+      }),
+    );
+  };
+  new ResizeObserver(scheduleFit).observe(host);
+  new ResizeObserver(scheduleFit).observe(panes.editor);
   host.addEventListener("dblclick", (event) => {
     const target = event.target as HTMLElement;
     if (!target.closest('[class*="sash"]')) return;
