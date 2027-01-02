@@ -31,6 +31,6 @@ test("chat panel drag width persists and double click toggles full width", () =>
 test("opening a plan can restore a collapsed center editor", () => {
   const split = readFileSync(new URL("./workspaceSplit.tsx", import.meta.url), "utf8");
   assert.match(split, /ensureEditorVisible\(\): boolean/);
-  assert.match(split, /paneWidth\(panes\.editor\) >= 320/);
+  assert.match(split, /paneWidth\(panes\.editor\) >= 328/);
   assert.match(split, /handle\.current\?\.resize/);
 });

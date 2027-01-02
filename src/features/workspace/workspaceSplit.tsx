@@ -90,6 +90,39 @@ export function mountWorkspaceSplit(
     render();
   }).observe(host);
   const paneWidth = (node: HTMLElement) => node.parentElement!.offsetWidth;
+  const fitEditor = () => {
+    if (!handle.current || host.clientWidth === 0) return false;
+    if (paneWidth(panes.editor) >= 328) return true;
+    const explorer = showExplorer
+      ? Math.min(
+          paneWidth(panes.explorer),
+          Math.max(200, host.clientWidth - 568),
+        )
+      : 0;
+    const available = host.clientWidth - explorer;
+    if (available <= 0) return false;
+    const chat = Math.min(248, Math.max(0, available - 320));
+    const editor = Math.min(560, Math.max(0, available - Math.max(chat, 248)));
+    handle.current.resize([
+      explorer,
+      editor,
+      Math.max(0, available - editor),
+    ]);
+    return true;
+  };
+  let fitQueued = false;
+  const scheduleFit = () => {
+    if (fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        fitQueued = false;
+        fitEditor();
+      }),
+    );
+  };
+  new ResizeObserver(scheduleFit).observe(host);
+  new ResizeObserver(scheduleFit).observe(panes.editor);
   host.addEventListener("dblclick", (event) => {
     const target = event.target as HTMLElement;
     if (!target.closest('[class*="sash"]')) return;
@@ -113,22 +146,7 @@ export function mountWorkspaceSplit(
       ]);
     },
     ensureEditorVisible() {
-      if (!handle.current || host.clientWidth === 0) return false;
-      if (paneWidth(panes.editor) >= 320) return true;
-      const explorer = showExplorer ? paneWidth(panes.explorer) : 0;
-      const available = host.clientWidth - explorer;
-      if (available <= 0) return false;
-      const editor = Math.min(
-        560,
-        available,
-        Math.max(320, available - 280),
-      );
-      const chat = Math.max(0, available - editor);
-      handle.current.resize([explorer, editor, chat]);
-      if (chat >= 280) {
-        localStorage.setItem("akho-chat-width", String(Math.round(chat)));
-      }
-      return true;
+      return fitEditor();
     },
   };
 }
