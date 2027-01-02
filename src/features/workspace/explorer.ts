@@ -28,8 +28,10 @@ export function matchPlanPath(
   const active = activePath?.replaceAll("\\", "/");
   if (!active) return false;
   const normalized = path.replaceAll("\\", "/");
+  if (active === normalized) return true;
+  const shorter = active.length < normalized.length ? active : normalized;
+  if (!shorter.includes("/")) return false;
   return (
-    active === normalized ||
     active.endsWith(`/${normalized}`) ||
     normalized.endsWith(`/${active}`)
   );
