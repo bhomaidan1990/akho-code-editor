@@ -218,11 +218,13 @@ export function createDiagnostics(deps: DiagnosticsDeps) {
     const detail = byId("problems-detail");
     const problems = allProblems();
     const { errors, warnings, info, actionable } = problemCounts(problems);
-    summary.textContent = actionable
-      ? `${actionable} problems, ${errors} errors, ${warnings} warnings${info ? `, ${info} info` : ""}`
-      : info
-        ? `No problems detected, ${info} info`
-        : "No problems detected";
+    summary.textContent =
+      (actionable
+        ? `${actionable} problems, ${errors} errors, ${warnings} warnings${info ? `, ${info} info` : ""}`
+        : info
+          ? `No problems detected, ${info} info`
+          : "No problems detected") +
+      ". Built-in diagnostics only, no language server is connected.";
     detail.textContent = selectedProblemDetail;
     detail.hidden = !selectedProblemDetail;
     if (!problems.length) {

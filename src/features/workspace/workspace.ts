@@ -40,6 +40,17 @@ export function workspacePaneSizes(
   return [explorer, Math.max(0, hostWidth - visible()), chat];
 }
 
+export function restoredChatWidth(
+  hostWidth: number,
+  explorerWidth: number,
+  currentChat: number,
+  userChat: number | undefined,
+): number | undefined {
+  if (!userChat || userChat <= currentChat) return undefined;
+  if (hostWidth - explorerWidth - userChat < 320) return undefined;
+  return userChat;
+}
+
 export interface WorkspaceDeps {
   desktop: HostApi;
   setOverlay: (overlay: HTMLElement) => void;

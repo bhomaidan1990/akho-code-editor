@@ -22,6 +22,12 @@ test("routes supported Monaco languages to their dedicated workers", () => {
   }
 });
 
+test("worker routing tolerates label case, space, and react or jsonc aliases", () => {
+  assert.equal(workerFileForLabel(" JSONC "), "json.worker.js");
+  assert.equal(workerFileForLabel("TypeScriptReact"), "ts.worker.js");
+  assert.equal(workerFileForLabel("javascriptreact"), "ts.worker.js");
+});
+
 test("uses the generic editor worker for unrecognized labels", () => {
   assert.equal(workerFileForLabel("editorWorker"), "editor.worker.js");
   assert.equal(workerFileForLabel(""), "editor.worker.js");
@@ -57,5 +63,7 @@ test("diff computation is bounded and collapses inline when narrow", () => {
   assert.equal(boundedDiffOptions.useInlineViewWhenSpaceIsLimited, true);
   assert.equal(boundedDiffOptions.renderSideBySideInlineBreakpoint, 900);
   assert.ok(boundedDiffOptions.maxComputationTime > 0);
+  assert.ok(boundedDiffOptions.maxComputationTime <= 5000);
   assert.ok(boundedDiffOptions.maxFileSize > 0);
+  assert.ok(boundedDiffOptions.maxFileSize <= 50);
 });

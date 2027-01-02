@@ -13,4 +13,8 @@ test("Problems empty state does not claim language server coverage", async () =>
   const source = readFileSync(new URL("./diagnostics.ts", import.meta.url), "utf8");
   assert.match(source, /built-in Monaco diagnostics/);
   assert.match(source, /No language server is connected/);
+  assert.match(
+    source,
+    /Built-in diagnostics only, no language server is connected/,
+  );
 });
