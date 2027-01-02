@@ -37,6 +37,7 @@ import "./workbench.css";
 import { completionEndColumn } from "./autocomplete";
 import { byId, element } from "./dom";
 import { createDiagnostics } from "./diagnostics";
+import { createPalette, type PaletteCommand } from "./palette";
 import {
   DEFAULT_EDITOR_PREFERENCES,
   readEditorPreferences,
@@ -185,6 +186,23 @@ const diagnostics = createDiagnostics({
   onMarkersChanged: (listener) => {
     monaco.editor.onDidChangeMarkers(listener);
   },
+});
+const palette = createPalette({
+  desktop,
+  commandsFor: () => commandsFor(),
+  openFile: (path) => openFile(path),
+  openFileAt: async (path, line) => {
+    await openFile(path);
+    if (editor?.getModel()) {
+      editor.setPosition({ lineNumber: line, column: 1 });
+      editor.revealLineInCenter(line);
+      editor.focus();
+    }
+  },
+  closeOverlays: () => closeOverlays(),
+  setOverlay: (overlay) => setOverlay(overlay),
+  getActiveProjectId: () => activeProjectId,
+  resizeChat: (delta) => split.resizeChat(delta),
 });
 
 json.jsonDefaults.setDiagnosticsOptions({ validate: true });
@@ -665,7 +683,7 @@ function syncChatBoundsNow() {
   }
   const slot = settingsMain.dataset.tab ? settingsMain : chatSlot;
   const rect = slot.getBoundingClientRect();
-  if (!byId("palette").hidden) renderPalette();
+  if (!byId("palette").hidden) palette.renderPalette();
   const bounds = {
     x: Math.round(rect.x),
     y: Math.round(rect.y),
@@ -3259,7 +3277,7 @@ function setOverlay(
 }
 
 function closeOverlays() {
-  resetWorkspaceSearch();
+  palette.resetWorkspaceSearch();
   setOverlay(undefined);
   byId("file-menu").hidden = true;
   byId("menu-file").setAttribute("aria-expanded", "false");
@@ -3758,7 +3776,7 @@ async function switchProject(state: ProjectState) {
   }
   activeProjectId = state.activeId;
   openDirs.clear();
-  resetWorkspaceSearch();
+  palette.resetWorkspaceSearch();
   gitState = undefined;
   gitDiff = undefined;
   gitCommitText = undefined;
@@ -5022,28 +5040,6 @@ function wireSettings() {
   };
 }
 
-interface Command {
-  label: string;
-  hint?: string;
-  disabled?: boolean;
-  run: () => unknown;
-}
-
-let paletteCommands: Command[] = [];
-let paletteIndex = 0;
-let paletteMode: "commands" | "files" | "search" = "commands";
-let quickOpenFiles: string[] = [];
-let workspaceSearchResults: WorkspaceSearchResult[] = [];
-let workspaceSearchStatus = "Enter a search term";
-let workspaceSearchRequest = 0;
-let workspaceSearchTimer: ReturnType<typeof setTimeout> | undefined;
-
-function resetWorkspaceSearch() {
-  workspaceSearchRequest++;
-  if (workspaceSearchTimer) clearTimeout(workspaceSearchTimer);
-  workspaceSearchTimer = undefined;
-}
-
 let gitState: GitState | undefined;
 let gitDiff: GitResult["diff"];
 let gitCommitText: string | undefined;
@@ -5732,7 +5728,7 @@ function chatCommand(messageType: string, data: unknown = undefined) {
   desktop.sendToChat(messageType, data);
 }
 
-async function commandsFor(): Promise<Command[]> {
+async function commandsFor(): Promise<PaletteCommand[]> {
   const [state, recent] = await Promise.all([
     desktop.projects(),
     desktop.recent(),
@@ -5782,7 +5778,7 @@ async function commandsFor(): Promise<Command[]> {
           {
             label: "Search Workspace",
             hint: "Ctrl Shift F",
-            run: openWorkspaceSearch,
+            run: palette.openWorkspaceSearch,
           },
           {
             label: "Problems",
@@ -5867,7 +5863,7 @@ async function commandsFor(): Promise<Command[]> {
           {
             label: "Quick Open",
             hint: "Ctrl P",
-            run: openQuickOpen,
+            run: palette.openQuickOpen,
           },
           {
             label: "Find",
@@ -5953,210 +5949,6 @@ async function commandsFor(): Promise<Command[]> {
   ];
 }
 
-function renderPalette() {
-  const query = byId<HTMLInputElement>("palette-input").value;
-  const commands: Command[] =
-    paletteMode === "files"
-      ? filterWorkspaceFiles(quickOpenFiles, query)
-          .slice(0, 60)
-          .map((path) => ({
-            label: path,
-            hint: "Open file",
-            run: () => openFile(path),
-          }))
-      : paletteMode === "search"
-        ? workspaceSearchResults.map((result) => ({
-            label: `${result.filepath}:${result.lineNumber}`,
-            hint: result.text.trim(),
-            run: () => openSearchResult(result),
-          }))
-        : [...paletteCommands];
-  if (paletteMode === "commands" && activeProjectId) {
-    commands.push(
-      { label: "Widen Chat", run: () => split.resizeChat(32) },
-      { label: "Narrow Chat", run: () => split.resizeChat(-32) },
-    );
-  }
-  const matches =
-    paletteMode === "files" || paletteMode === "search"
-      ? commands
-      : commands.filter((c) =>
-          `${c.label} ${c.hint ?? ""}`
-            .toLowerCase()
-            .includes(query.toLowerCase()),
-        );
-  paletteIndex = Math.min(paletteIndex, Math.max(0, matches.length - 1));
-  const items = matches.map((command, index) => {
-    const item = element(
-      "li",
-      [
-        index === paletteIndex && !command.disabled ? "selected" : "",
-        command.disabled ? "disabled" : "",
-      ]
-        .filter(Boolean)
-        .join(" "),
-    );
-    item.setAttribute("role", "option");
-    item.setAttribute("aria-disabled", String(command.disabled === true));
-    item.setAttribute(
-      "aria-selected",
-      String(index === paletteIndex && !command.disabled),
-    );
-    item.append(
-      element("span", "", command.label),
-      element("span", "hint", command.hint ?? ""),
-    );
-    item.onmousemove = () => {
-      if (!command.disabled && paletteIndex !== index) {
-        paletteIndex = index;
-        renderPalette();
-      }
-    };
-    item.onclick = () => runCommand(command);
-    return item;
-  });
-  if (!matches.length && paletteMode === "search") {
-    items.push(element("li", "hint", workspaceSearchStatus));
-  }
-  byId("palette-list").replaceChildren(...items);
-  byId("palette-list").children[paletteIndex]?.scrollIntoView({
-    block: "nearest",
-  });
-  return matches;
-}
-
-function runCommand(command: Command) {
-  if (command.disabled) return;
-  closeOverlays();
-  void command.run();
-}
-
-async function openPalette() {
-  resetWorkspaceSearch();
-  paletteMode = "commands";
-  paletteCommands = await commandsFor();
-  paletteIndex = 0;
-  const input = byId<HTMLInputElement>("palette-input");
-  input.placeholder = "Type a command or folder name";
-  input.value = "";
-  setOverlay(byId("palette"));
-  renderPalette();
-  input.focus();
-}
-
-function updateWorkspaceSearch(query: string) {
-  resetWorkspaceSearch();
-  const request = workspaceSearchRequest;
-  const projectId = activeProjectId;
-  const text = query.trim();
-  workspaceSearchResults = [];
-  workspaceSearchStatus = text
-    ? "Searching workspace..."
-    : "Enter a search term";
-  renderPalette();
-  if (!text || !projectId) return;
-
-  workspaceSearchTimer = setTimeout(async () => {
-    try {
-      const results = await desktop.searchWorkspace(text, 200);
-      if (
-        request !== workspaceSearchRequest ||
-        projectId !== activeProjectId ||
-        paletteMode !== "search" ||
-        byId("palette").hidden
-      ) {
-        return;
-      }
-      workspaceSearchResults = results;
-      workspaceSearchStatus = results.length
-        ? `${results.length} matches`
-        : "No matches";
-    } catch (error) {
-      if (
-        request !== workspaceSearchRequest ||
-        projectId !== activeProjectId ||
-        paletteMode !== "search" ||
-        byId("palette").hidden
-      ) {
-        return;
-      }
-      workspaceSearchStatus =
-        error instanceof Error ? error.message : "Workspace search failed";
-    }
-    renderPalette();
-  }, 180);
-}
-
-function openWorkspaceSearch() {
-  resetWorkspaceSearch();
-  paletteMode = "search";
-  workspaceSearchResults = [];
-  workspaceSearchStatus = "Enter a search term";
-  paletteIndex = 0;
-  const input = byId<HTMLInputElement>("palette-input");
-  input.placeholder = "Search text in workspace files";
-  input.value = "";
-  setOverlay(byId("palette"));
-  renderPalette();
-  input.focus();
-}
-
-async function openSearchResult(result: WorkspaceSearchResult) {
-  await openFile(result.filepath);
-  const position = { lineNumber: result.lineNumber, column: 1 };
-  if (editor?.getModel()) {
-    editor.setPosition(position);
-    editor.revealLineInCenter(result.lineNumber);
-    editor.focus();
-  }
-}
-
-async function openQuickOpen() {
-  if (!activeProjectId) return;
-  resetWorkspaceSearch();
-  const projectId = activeProjectId;
-  paletteMode = "files";
-  quickOpenFiles = [];
-  paletteIndex = 0;
-  const input = byId<HTMLInputElement>("palette-input");
-  input.placeholder = "Type a file name or path";
-  input.value = "";
-  setOverlay(byId("palette"));
-  byId("palette-list").replaceChildren(
-    element("li", "hint", "Indexing workspace files..."),
-  );
-  input.focus();
-  const files = await collectWorkspaceFiles((dir) => desktop.list(dir));
-  if (projectId !== activeProjectId || byId("palette").hidden) return;
-  quickOpenFiles = files;
-  renderPalette();
-}
-
-function wirePalette() {
-  const input = byId<HTMLInputElement>("palette-input");
-  input.oninput = () => {
-    paletteIndex = 0;
-    if (paletteMode === "search") updateWorkspaceSearch(input.value);
-    else renderPalette();
-  };
-  input.onkeydown = (event) => {
-    const matches = renderPalette();
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      let next = paletteIndex;
-      for (let i = 0; i < matches.length; i++) {
-        next = (next + step + matches.length) % matches.length;
-        if (!matches[next].disabled) break;
-      }
-      paletteIndex = next;
-      renderPalette();
-    } else if (event.key === "Enter" && matches[paletteIndex]) {
-      runCommand(matches[paletteIndex]);
-    }
-  };
-}
-
 function focusNextPane() {
   if (!activeProjectId || overlays.some((overlay) => !overlay.hidden)) return;
   const activeGroupTabs =
@@ -6209,8 +6001,8 @@ function runShortcut(command: string) {
       const project = state.projects.find((p) => p.id === state.activeId);
       if (project) void closeFolder(project);
     },
-    palette: openPalette,
-    "quick-open": openQuickOpen,
+    palette: palette.openPalette,
+    "quick-open": palette.openQuickOpen,
     settings: openSettings,
     "ssh-models": () => {
       void openSettings();
@@ -6257,7 +6049,7 @@ async function init() {
       );
   }
   wireSettings();
-  wirePalette();
+  palette.wirePalette();
   wireShellPanel();
   wirePanel();
 diagnostics.installProblemCapture();
@@ -6394,7 +6186,7 @@ diagnostics.installProblemCapture();
     ) {
       event.preventDefault();
       event.stopPropagation();
-      void openQuickOpen();
+      void palette.openQuickOpen();
     }
     if (
       activeProjectId &&
@@ -6407,7 +6199,7 @@ diagnostics.installProblemCapture();
     ) {
       event.preventDefault();
       event.stopPropagation();
-      openWorkspaceSearch();
+      palette.openWorkspaceSearch();
       return;
     }
     if (
