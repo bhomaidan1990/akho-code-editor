@@ -53,8 +53,8 @@ test("editor.planExecution.panel renders task states", () => {
 
 test("editor.extras.previewAutocompleteBinary binary placeholder wiring", () => {
   assert.ok(index.includes('id="binary-preview" hidden role="status"'));
-  assert.ok(workbench.includes("view.binaryName.textContent = binary.path"));
-  assert.ok(workbench.includes("tab.binary"));
+  assert.ok(readFileSync("editorTabs.ts", "utf8").includes("view.binaryName.textContent = binary.path"));
+  assert.ok(readFileSync("editorTabs.ts", "utf8").includes("tab.binary"));
   assert.equal(completionEndColumn("a + b", "return ", 8), 8);
 });
 
