@@ -243,7 +243,7 @@ test("Settings Disconnect posts disconnect and verifies status", async () => {
 
 test("workbench Settings device card Connect has no silent machine gate", () => {
   const workbench = readFileSync(
-    new URL("./settingsPanel.ts", import.meta.url),
+    new URL("../settings/settingsPanel.ts", import.meta.url),
     "utf8",
   );
   assert.doesNotMatch(workbench, /if \(machine\) \{\s*toggle\.textContent/);

@@ -6,12 +6,11 @@ const workbench = readFileSync(
   new URL("../../workbench.ts", import.meta.url),
   "utf8",
 );
-const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const index = readFileSync(new URL("../../../index.html", import.meta.url), "utf8");
 const hostApi = [
-  "hostApi.ts",
-  ...readdirSync(new URL("./integration", import.meta.url))
-    .filter((name) => name.endsWith(".ts"))
-    .map((name) => "integration/" + name),
+  ...readdirSync(new URL("../../integration", import.meta.url))
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+    .map((name) => "../../integration/" + name),
 ]
   .map((name) => readFileSync(new URL("./" + name, import.meta.url), "utf8"))
   .join("\n");
@@ -35,11 +34,11 @@ const workspace = readFileSync(
   new URL("../workspace/workspace.ts", import.meta.url),
   "utf8",
 );
-const css = readdirSync(new URL("./styles", import.meta.url))
+const css = readdirSync(new URL("../../../styles", import.meta.url))
   .filter((name) => name.endsWith(".css"))
   .sort()
   .map((name) =>
-    readFileSync(new URL("./styles/" + name, import.meta.url), "utf8"),
+    readFileSync(new URL("../../../styles/" + name, import.meta.url), "utf8"),
   )
   .join("");
 
