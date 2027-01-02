@@ -1,0 +1,121 @@
+.no-explorer #explorer {
+  display: none;
+}
+
+#explorer {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--card);
+}
+
+.section-title {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+#workspace-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branch {
+  max-width: 44%;
+  flex-shrink: 0;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font: 500 11px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branch::before {
+  content: "\2387  ";
+  color: var(--accent);
+}
+
+.section-title .icon-button {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  margin: 0 6px;
+  font-size: 13.5px;
+  padding-right: 8px;
+  border-radius: 6px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.node:hover {
+  background: var(--raised);
+}
+
+.node.active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.node .twisty {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+  transition: transform 0.15s;
+}
+
+.node .twisty svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.node.open .twisty {
+  transform: rotate(90deg);
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.ficon {
+  width: 18px;
+  height: 18px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.node .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

@@ -35,7 +35,13 @@ const workspace = readFileSync(
   new URL("./workspace.ts", import.meta.url),
   "utf8",
 );
-const css = readFileSync(new URL("./workbench.css", import.meta.url), "utf8");
+const css = readdirSync(new URL("./styles", import.meta.url))
+  .filter((name) => name.endsWith(".css"))
+  .sort()
+  .map((name) =>
+    readFileSync(new URL("./styles/" + name, import.meta.url), "utf8"),
+  )
+  .join("");
 
 test("Settings leaves the topbar controllable", () => {
   // Settings renders below the topbar, so inerting the whole app also

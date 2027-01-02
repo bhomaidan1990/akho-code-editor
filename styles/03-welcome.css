@@ -1,0 +1,156 @@
+#welcome {
+  grid-area: welcome;
+  overflow: auto;
+  background:
+    radial-gradient(ellipse at 50% 0%, #2fbf8f14, transparent 58%), var(--bg);
+}
+
+.welcome-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 9vh 24px 48px;
+}
+
+.hero-logo {
+  width: 72px;
+  height: 72px;
+}
+
+#welcome h1 {
+  margin: 18px 0 6px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+.tagline {
+  margin: 0 0 26px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 34px;
+}
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 16px;
+  width: 100%;
+}
+
+.card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.card h2 {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.recent {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent li {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.recent li:hover {
+  background: var(--raised);
+}
+
+.recent li.empty {
+  padding: 8px 4px;
+}
+
+.recent-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.recent .missing .recent-open {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.recent-open .icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.recent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.recent-name {
+  font-weight: 500;
+}
+
+.recent-path {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent .forget {
+  margin-right: 6px;
+  opacity: 0;
+}
+
+.recent li:hover .forget {
+  opacity: 1;
+}
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.model-list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 4px;
+  font: 12px var(--font-mono);
+}
+
+.muted {
+  color: var(--muted);
+}
+
