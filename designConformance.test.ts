@@ -32,7 +32,7 @@ test("editor.tabs.reviewMonaco review wiring exists", () => {
 });
 
 test("editor.empty.mcpNotice notice wiring exists", () => {
-  assert.ok(workbench.includes("McpNoticeStore"));
+  assert.ok(readFileSync("settingsPanel.ts", "utf8").includes("McpNoticeStore"));
   assert.ok(readFileSync("gentle.ts", "utf8").includes("noticeGentle"));
 });
 
