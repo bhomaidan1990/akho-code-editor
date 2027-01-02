@@ -64,7 +64,10 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
   );
   assert.ok(entry);
   assert.equal(entry.classification, "proposed");
-  assert.deepEqual(entry.components, ["gitPanel.ts", "hostApi.ts"]);
+  assert.deepEqual(entry.components, [
+    "gitPanel.ts",
+    "integration/operations.ts",
+  ]);
   assert.deepEqual(entry.viewport, { height: 900, width: 1536 });
   const byTrigger = Object.fromEntries(
     entry.transitions.map((t: any) => [t.trigger, t.status]),
