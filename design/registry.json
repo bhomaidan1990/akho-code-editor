@@ -397,7 +397,8 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "workbench.ts",
+        "workspace.ts"
       ],
       "designId": "editor.welcome.emptyOffline",
       "domAnchor": "id=\"welcome\"",

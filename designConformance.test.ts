@@ -96,7 +96,7 @@ test("editor.git.sourceControl proposal mapping and deferred transitions", () =>
 
 test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
   assert.ok(index.includes('<main id="welcome">'));
-  assert.ok(workbench.includes("Folders you open appear here."));
+  assert.ok(readFileSync("workspace.ts", "utf8").includes("Folders you open appear here."));
   assert.ok(workbench.includes("No model server models discovered yet"));
   assert.ok(workbench.includes("Open model servers"));
   assert.ok(css.includes("background: var(--primary);"));
@@ -104,7 +104,7 @@ test("editor.welcome.emptyOffline landmark, empty and offline states", () => {
 });
 
 test("editor.welcome.recentOnline recent, connected and attention states", () => {
-  assert.ok(workbench.includes("Remove ${entry.name} from list"));
+  assert.ok(readFileSync("workspace.ts", "utf8").includes("Remove ${entry.name} from list"));
   assert.ok(
     workbench.includes(
       "Discovered model servers. Pick a model in the chat composer.",

@@ -15,6 +15,10 @@ const hostApi = [
 ]
   .map((name) => readFileSync(new URL("./" + name, import.meta.url), "utf8"))
   .join("\n");
+const workspace = readFileSync(
+  new URL("./workspace.ts", import.meta.url),
+  "utf8",
+);
 const css = readFileSync(new URL("./workbench.css", import.meta.url), "utf8");
 
 test("Settings leaves the topbar controllable", () => {
@@ -79,28 +83,28 @@ test("workspace tab is not in top bar, workspace is in explorer", () => {
 });
 
 test("open folder double-click browses into host folders", () => {
-  assert.match(workbench, /item\.ondblclick = \(\) => \{\s*if \(entry\.isDir\) void showOpenFolder\(entry\.path\);/);
-  assert.doesNotMatch(workbench, /ondblclick[\s\S]{0,120}openFolderEntry/);
-  assert.match(workbench, /double-click or Go browses/);
+  assert.match(workspace, /item\.ondblclick = \(\) => \{\s*if \(entry\.isDir\) void showOpenFolder\(entry\.path\);/);
+  assert.doesNotMatch(workspace, /ondblclick[\s\S]{0,120}openFolderEntry/);
+  assert.match(workspace, /double-click or Go browses/);
 });
 
 test("open folder honors typed and selected host paths", () => {
-  assert.match(workbench, /function folderBrowserOpenTarget/);
+  assert.match(workspace, /function folderBrowserOpenTarget/);
   assert.match(
-    workbench,
+    workspace,
     /return typed \|\| folderBrowserSelected \|\| folderBrowserPath;/,
   );
   assert.match(
-    workbench,
+    workspace,
     /folder-browser-input"\)\.value =\s*folderBrowserSelected \|\| folderBrowserPath;/,
   );
-  assert.match(workbench, /Open selected folder/);
+  assert.match(workspace, /Open selected folder/);
   assert.match(
-    workbench,
+    workspace,
     /folder-browser-open"\)\.onclick = \(\) =>\s*void openFolderEntry\(folderBrowserOpenTarget\(\)\);/,
   );
   assert.match(
-    workbench,
+    workspace,
     /event\.key === "Enter" && entry\.isDir[\s\S]{0,120}openFolderEntry\(entry\.path\)/,
   );
 });
@@ -162,7 +166,7 @@ test("Source Control rail is a narrow elegant icon only", () => {
   assert.match(button, /viewBox="0 0 22 30"/);
   assert.match(css, /\.git-rail-button svg \{ width: 22px; height: 30px; stroke-width: 1\.5; \}/);
   assert.match(css, /\.git-badge \{[\s\S]*?right: -14px;[\s\S]*?bottom: -6px;/);
-  assert.match(workbench, /Source Control, \$\{count\} changes/);
+  assert.match(readFileSync(new URL("./gitWiring.ts", import.meta.url), "utf8"), /Source Control, \$\{count\} changes/);
 });
 
 test("overlay Escape dismisses layered find and edit before closing", () => {
