@@ -153,9 +153,11 @@ export function createReviewWiring(deps: ReviewDeps) {
         ? `Change ${changeAt(changes, line) + 1} of ${changes.length}`
         : "No changes left";
       renderStats(changes);
+    } else {
+      byId("review-change").textContent = "Computing bounded diff...";
     }
     for (const id of ["previous-change", "next-change", "reject-change", "accept-change"]) {
-      byId<HTMLButtonElement>(id).disabled = reviewChanges?.length === 0;
+      byId<HTMLButtonElement>(id).disabled = !reviewChanges?.length;
     }
     byId<HTMLButtonElement>("undo-change").disabled = !reviewUndo.get(
       reviewKey(review),

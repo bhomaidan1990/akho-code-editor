@@ -1,8 +1,9 @@
 import type * as Monaco from "monaco-editor/editor";
 
 export function workerFileForLabel(label: string): string {
-  switch (label) {
+  switch (label.trim().toLowerCase()) {
     case "json":
+    case "jsonc":
       return "json.worker.js";
     case "css":
     case "scss":
@@ -14,6 +15,8 @@ export function workerFileForLabel(label: string): string {
       return "html.worker.js";
     case "typescript":
     case "javascript":
+    case "typescriptreact":
+    case "javascriptreact":
       return "ts.worker.js";
     default:
       return "editor.worker.js";

@@ -7,7 +7,7 @@ import {
   type EditorGroupsState,
   type EditorLayoutNode,
 } from "../editor/editorGroups.ts";
-import { workspacePaneSizes } from "./workspace.ts";
+import { restoredChatWidth, workspacePaneSizes } from "./workspace.ts";
 
 interface WorkspacePanes {
   explorer: HTMLElement;
@@ -38,6 +38,11 @@ export function mountWorkspaceSplit(
   const handle = createRef<AllotmentHandle>();
   let showExplorer = explorerVisible;
   let sizes: number[] | undefined;
+  const storedChat = Number(localStorage.getItem("akho-chat-width"));
+  let userChatWidth =
+    Number.isFinite(storedChat) && storedChat >= 280
+      ? Math.min(storedChat, 640)
+      : undefined;
   const render = () => {
     if (!sizes) {
       if (host.clientWidth === 0) return;
@@ -57,8 +62,9 @@ export function mountWorkspaceSplit(
           separator={false}
           onChange={(next) => {
             sizes = next;
-            if (next[2] >= 280) {
-              localStorage.setItem("akho-chat-width", String(Math.round(next[2])));
+            if (next[2] >= 280 && next[1] >= 320) {
+              userChatWidth = Math.min(Math.round(next[2]), 640);
+              localStorage.setItem("akho-chat-width", String(userChatWidth));
             }
           }}
         >
@@ -92,6 +98,21 @@ export function mountWorkspaceSplit(
   const paneWidth = (node: HTMLElement) => node.parentElement!.offsetWidth;
   const fitEditor = () => {
     if (!handle.current || host.clientWidth === 0) return false;
+    const explorerNow = showExplorer ? paneWidth(panes.explorer) : 0;
+    const restored = restoredChatWidth(
+      host.clientWidth,
+      explorerNow,
+      paneWidth(panes.chat),
+      userChatWidth,
+    );
+    if (restored !== undefined && paneWidth(panes.editor) >= 328) {
+      handle.current.resize([
+        explorerNow,
+        host.clientWidth - explorerNow - restored,
+        restored,
+      ]);
+      return true;
+    }
     if (paneWidth(panes.editor) >= 328) return true;
     const explorer = showExplorer
       ? Math.min(
@@ -131,7 +152,7 @@ export function mountWorkspaceSplit(
     const full = host.clientWidth - explorer;
     const nextChat = chat >= full - 8 ? Math.min(420, full) : full;
     handle.current?.resize([explorer, full - nextChat, nextChat]);
-    localStorage.setItem("akho-chat-width", String(Math.round(nextChat)));
+    localStorage.setItem("akho-chat-width", String(Math.min(Math.round(nextChat), 640)));
   });
   return {
     setExplorerVisible(visible) {
