@@ -82,7 +82,7 @@ test("result scope and snapshot equality guard dirty clearing", () => {
 });
 
 test("Ollama parallel loads only for explicit legacy Ollama", () => {
-  const workbench = readFileSync(new URL("./workbench.ts", import.meta.url), "utf8");
+  const workbench = readFileSync(new URL("./settingsPanel.ts", import.meta.url), "utf8");
   const index = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   const open = workbench.slice(workbench.indexOf("async function openSettings"), workbench.indexOf("function renderSavedLine"));
   assert.doesNotMatch(open, /loadOllamaParallel|wireOllamaParallel|renderOllamaRow/);

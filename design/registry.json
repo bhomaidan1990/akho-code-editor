@@ -398,7 +398,8 @@
       "components": [
         "index.html",
         "workbench.ts",
-        "workspace.ts"
+        "workspace.ts",
+        "settingsPanel.ts"
       ],
       "designId": "editor.welcome.emptyOffline",
       "domAnchor": "id=\"welcome\"",
@@ -469,7 +470,8 @@
       "component": "index.html",
       "components": [
         "index.html",
-        "workbench.ts"
+        "workbench.ts",
+        "settingsPanel.ts"
       ],
       "designId": "editor.welcome.recentOnline",
       "domAnchor": "id=\"recent\"",
