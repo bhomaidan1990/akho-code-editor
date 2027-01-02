@@ -28,7 +28,7 @@ for (const entry of registry.entries) {
 
 test("editor.tabs.reviewMonaco review wiring exists", () => {
   assert.ok(workbench.includes("reviewBar"));
-  assert.ok(workbench.includes("visibleReview"));
+  assert.ok(readFileSync("reviewWiring.ts", "utf8").includes("visibleReview"));
 });
 
 test("editor.empty.mcpNotice notice wiring exists", () => {
