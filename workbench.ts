@@ -41,6 +41,8 @@ import { createPalette, type PaletteCommand } from "./palette";
 import { createTerminalPanel } from "./terminalPanel";
 import { createGitWiring } from "./gitWiring";
 import { createReviewWiring } from "./reviewWiring";
+import { createExplorer } from "./explorer";
+import { askGentle, askGentleInput, noticeGentle, type GentleChoice } from "./gentle";
 import {
   DEFAULT_EDITOR_PREFERENCES,
   readEditorPreferences,
@@ -200,7 +202,7 @@ const gitWiring = createGitWiring({
   desktop,
   getActiveProjectId: () => activeProjectId,
   syncChatBounds: () => syncChatBounds(),
-  deleteManagedPlan: (path) => deleteManagedPlan(path),
+  deleteManagedPlan: (path) => explorer.deleteManagedPlan(path),
   createDiffModel: (text, path) =>
     monaco.editor.createModel(text, languageFor(path)),
   showDiffModels: (models) => {
@@ -245,6 +247,24 @@ const reviewWiring = createReviewWiring({
     }),
   createModel: (text, path) =>
     monaco.editor.createModel(text, languageFor(path)),
+});
+const explorer = createExplorer({
+  desktop,
+  getTree: () => tree,
+  getTabs: () => tabs,
+  getGroupsState: () => editorGroupsState,
+  closeTab: (tab, groupId) => closeTab(tab, groupId),
+  openFile: (path) => openFile(path),
+  refreshGit: () => gitWiring.refreshGit(),
+  getActiveProjectId: () => activeProjectId,
+  runShortcut: (command) => runShortcut(command),
+  getPlanPanelState: () => planPanelState,
+  syncPlanPanel: (state) => syncPlanPanel(state),
+  refreshManagedPlans: (force) => refreshManagedPlans(force),
+  removeManagedPlanPath: (path) => {
+    managedPlanPaths = managedPlanPaths.filter((item) => item !== path);
+  },
+  renderTabs: () => renderTabs(),
 });
 
 json.jsonDefaults.setDiagnosticsOptions({ validate: true });
@@ -753,7 +773,7 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
   }
   if (plan) {
     const content = plan.model.getValue();
-    const active = isActivePlanPath(plan.path);
+    const active = explorer.isActivePlanPath(plan.path);
     const running = active && planPanelState?.running === true;
     let hash = 0;
     for (let i = 0; i < content.length; i++) {
@@ -773,7 +793,7 @@ function showGroupPreview(view: EditorGroupView, tab: Tab | undefined) {
       view.planPreview.querySelector<HTMLButtonElement>("[data-plan-delete]");
     if (deleteButton) {
       deleteButton.onclick = () =>
-        void deleteManagedPlan(deleteButton.dataset.planDelete ?? plan.path);
+        void explorer.deleteManagedPlan(deleteButton.dataset.planDelete ?? plan.path);
     }
   }
   if (!plan) {
@@ -1524,120 +1544,6 @@ function activate(tab: Tab, groupId = editorGroupsState.activeGroupId) {
   recordCurrentNavigation();
 }
 
-type GentleChoice = {
-  id: string;
-  label: string;
-  primary?: boolean;
-  disabled?: boolean;
-};
-
-/** Small elegant in-app card. Never a native modal, never steals focus. */
-function askGentle(
-  title: string,
-  message: string,
-  choices: GentleChoice[],
-): Promise<string> {
-  return new Promise((resolve) => {
-    document.querySelector(".gentle-card")?.remove();
-    const previousFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : undefined;
-    const card = element("div", "gentle-card");
-    card.setAttribute("role", "alertdialog");
-    card.setAttribute("aria-modal", "true");
-    card.setAttribute("aria-label", title);
-    const head = element("div", "gentle-card-head");
-    const icon = element("span", "gentle-card-icon", "!");
-    const text = element("div", "gentle-card-text");
-    text.append(
-      element("div", "gentle-card-title", title),
-      element("div", "gentle-card-message", message),
-    );
-    const dismiss = element("button", "gentle-card-dismiss", "\u00d7");
-    dismiss.setAttribute("aria-label", "Dismiss");
-    head.append(icon, text, dismiss);
-    const actions = element("div", "gentle-card-actions");
-    const settle = (id: string) => {
-      card.remove();
-      if (previousFocus?.isConnected) previousFocus.focus();
-      resolve(id);
-    };
-    dismiss.onclick = () => settle("dismiss");
-    for (const choice of choices) {
-      const button = element(
-        "button",
-        choice.primary ? "button primary small" : "button secondary small",
-        choice.label,
-      );
-      button.disabled = choice.disabled === true;
-      button.setAttribute("aria-disabled", String(button.disabled));
-      button.onclick = () => settle(choice.id);
-      actions.append(button);
-    }
-    card.append(head, actions);
-    document.body.append(card);
-    actions
-      .querySelector<HTMLButtonElement>("button:not(:disabled)")
-      ?.focus();
-    card.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        settle("dismiss");
-      }
-    });
-  });
-}
-
-function askGentleInput(
-  title: string,
-  initial: string,
-): Promise<string | null> {
-  return new Promise((resolve) => {
-    document.querySelector(".gentle-card")?.remove();
-    const card = element("div", "gentle-card");
-    card.setAttribute("role", "alertdialog");
-    card.setAttribute("aria-label", title);
-    const head = element("div", "gentle-card-head");
-    const text = element("div", "gentle-card-text");
-    text.append(element("div", "gentle-card-title", title));
-    const dismiss = element("button", "gentle-card-dismiss", "\u00d7");
-    dismiss.setAttribute("aria-label", "Dismiss");
-    head.append(text, dismiss);
-    const input = element("input", "gentle-card-input");
-    input.id = "gentle-card-input";
-    input.name = "gentle-card-input";
-    input.autocomplete = "off";
-    input.setAttribute("aria-label", title);
-    input.value = initial;
-    const actions = element("div", "gentle-card-actions");
-    const settle = (value: string | null) => {
-      card.remove();
-      resolve(value);
-    };
-    dismiss.onclick = () => settle(null);
-    const cancel = element("button", "button secondary small", "Cancel");
-    cancel.onclick = () => settle(null);
-    const ok = element("button", "button primary small", "OK");
-    ok.onclick = () => settle(input.value);
-    input.onkeydown = (event) => {
-      if (event.key === "Enter") settle(input.value);
-      else if (event.key === "Escape") settle(null);
-    };
-    actions.append(cancel, ok);
-    card.append(head, input, actions);
-    document.body.append(card);
-    input.focus();
-    input.select();
-  });
-}
-
-function noticeGentle(message: string) {
-  void askGentle("Continue", message, [
-    { id: "ok", label: "OK", primary: true },
-  ]);
-}
-
 async function closeTab(tab: Tab, groupId = editorGroupsState.activeGroupId) {
   const group = getEditorGroup(editorGroupsState, groupId);
   if (!group?.tabs.includes(tab.path)) return;
@@ -1892,340 +1798,6 @@ async function saveActive() {
     return;
   }
   await saveTab(activeTab, desktop, confirm);
-  renderTabs();
-}
-
-const chevronIcon =
-  '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" /></svg>';
-
-const openDirs = new Set<string>();
-let selectedExplorerDirectory = ".";
-
-function watchOpenDirs() {
-  desktop.watchDirs([
-    ".",
-    ...[...openDirs].filter((dir) =>
-      dir
-        .split("/")
-        .slice(0, -1)
-        .every((_, index, parts) =>
-          openDirs.has(parts.slice(0, index + 1).join("/")),
-        ),
-    ),
-  ]);
-}
-
-function openTabForPath(path: string) {
-  return tabs.find((tab) => tab.path === path);
-}
-
-async function closeTabEverywhere(tab: Tab) {
-  for (const groupId of groupsContainingTab(editorGroupsState, tab.path)) {
-    await closeTab(tab, groupId);
-  }
-}
-
-async function renameExplorerFile(path: string) {
-  const name = await askGentleInput(
-    "Rename file",
-    path.split("/").pop() ?? path,
-  );
-  if (name === null) return;
-  const nextName = name.trim();
-  if (!isSingleFileName(nextName)) {
-    noticeGentle("Enter a valid file name without path separators.");
-    return;
-  }
-  const nextPath = explorerChildPath(explorerParentDirectory(path), nextName);
-  if (nextPath === path) return;
-
-  const tab = openTabForPath(path);
-  if (tab && tab.model.getAlternativeVersionId() !== tab.savedVersion) {
-    noticeGentle("Save or close the modified tab before renaming this file.");
-    return;
-  }
-
-  try {
-    await desktop.renameFile(path, nextPath);
-    if (tab) await closeTabEverywhere(tab);
-    await openFile(nextPath);
-    await renderDir(".", tree, 0);
-    void gitWiring.refreshGit();
-    watchOpenDirs();
-  } catch (error) {
-    noticeGentle(
-      error instanceof Error ? error.message : "Could not rename file.",
-    );
-  }
-}
-
-function isActivePlanPath(path: string): boolean {
-  const activePath = planPanelState?.markdownPath?.replaceAll("\\", "/");
-  if (!activePath) return false;
-  const normalized = path.replaceAll("\\", "/");
-  return (
-    activePath === normalized ||
-    activePath.endsWith(`/${normalized}`) ||
-    normalized.endsWith(`/${activePath}`)
-  );
-}
-
-async function deleteManagedPlan(path: string) {
-  const relative = managedPlanRelativePath(path);
-  if (!relative) {
-    noticeGentle("Only managed plan files can be deleted this way.");
-    return;
-  }
-  if (isActivePlanPath(relative) && planPanelState?.sessionId) {
-    desktop.sendToChat("desktop/planAction", {
-      sessionId: planPanelState.sessionId,
-      action: "delete",
-    });
-    return;
-  }
-  const wasActive = isActivePlanPath(relative);
-  const tab = openTabForPath(relative);
-  const warning = managedPlanDeleteWarning(relative, {
-    active: wasActive,
-    running: wasActive && planPanelState?.running === true,
-    status: tab ? planMarkdownStatus(tab.model.getValue()) : undefined,
-  });
-  if (!warning) {
-    noticeGentle("Only managed plan files can be deleted this way.");
-    return;
-  }
-  const choice = await askGentle("Delete managed plan?", warning, [
-    { id: "cancel", label: "Cancel" },
-    { id: "delete", label: "Delete managed plan", primary: true },
-  ]);
-  if (choice !== "delete") return;
-  try {
-    await desktop.deleteFile(relative);
-    if (tab) await closeTabEverywhere(tab);
-    managedPlanPaths = managedPlanPaths.filter((item) => item !== relative);
-    syncPlanPanel(wasActive ? undefined : planPanelState);
-    await refreshManagedPlans(true);
-    await renderDir(".", tree, 0);
-    watchOpenDirs();
-    void gitWiring.refreshGit();
-  } catch (error) {
-    noticeGentle(
-      error instanceof Error ? error.message : "Could not delete managed plan.",
-    );
-  }
-}
-
-async function deleteExplorerFile(path: string) {
-  const tab = openTabForPath(path);
-  if (tab && tab.model.getAlternativeVersionId() !== tab.savedVersion) {
-    noticeGentle("Save or close the modified tab before deleting this file.");
-    return;
-  }
-  const choice = await askGentle(
-    "Delete file?",
-    `Delete ${path}? This cannot be undone.`,
-    [
-      { id: "cancel", label: "Cancel" },
-      { id: "delete", label: "Delete", primary: true },
-    ],
-  );
-  if (choice !== "delete") return;
-
-  try {
-    await desktop.deleteFile(path);
-    if (tab) await closeTabEverywhere(tab);
-    await renderDir(".", tree, 0);
-    watchOpenDirs();
-  } catch (error) {
-    noticeGentle(
-      error instanceof Error ? error.message : "Could not delete file.",
-    );
-  }
-}
-
-async function createExplorerFile(directory: string) {
-  const name = await askGentleInput("New file name", "");
-  if (name === null) return;
-  const filename = name.trim();
-  if (!isSingleFileName(filename)) {
-    noticeGentle("Enter a valid file name without path separators.");
-    return;
-  }
-
-  const target = explorerChildPath(directory, filename);
-  try {
-    for (const ancestor of explorerAncestorDirectories(directory)) {
-      openDirs.add(ancestor);
-    }
-    await desktop.createFile(target, "");
-    watchOpenDirs();
-    await renderDir(".", tree, 0);
-    await openFile(target);
-  } catch (error) {
-    noticeGentle(
-      error instanceof Error ? error.message : "Could not create file.",
-    );
-  }
-}
-
-function openExplorerContextActions(path: string, isDirectory: boolean) {
-  selectedExplorerDirectory = explorerDirectoryForEntry(path, isDirectory);
-  const managedPlan = !isDirectory && isManagedPlanPath(path);
-  const choices: GentleChoice[] = isDirectory
-    ? [
-        { id: "create", label: "New File" },
-        { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
-        { id: "cancel", label: "Cancel" },
-      ]
-    : managedPlan
-      ? [
-          { id: "delete", label: "Delete managed plan", primary: true },
-          { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
-          { id: "cancel", label: "Cancel" },
-        ]
-      : [
-          { id: "create", label: "New File in Folder" },
-          { id: "rename", label: "Rename" },
-          { id: "delete", label: "Delete", primary: true },
-          { id: "close-folder", label: "Close Folder", disabled: !activeProjectId },
-          { id: "cancel", label: "Cancel" },
-        ];
-  void askGentle(
-    isDirectory ? "Folder actions" : "File actions",
-    path,
-    choices,
-  ).then((action) => {
-    if (action === "create") {
-      void createExplorerFile(selectedExplorerDirectory);
-    } else if (action === "rename" && !isDirectory) {
-      void renameExplorerFile(path);
-    } else if (action === "delete" && !isDirectory) {
-      if (isManagedPlanPath(path)) void deleteManagedPlan(path);
-      else void deleteExplorerFile(path);
-    } else if (action === "close-folder" && activeProjectId) {
-      runShortcut("close-folder");
-    }
-  });
-}
-
-function wireExplorerOperations() {
-  byId<HTMLButtonElement>("explorer-new-file").onclick = () =>
-    void createExplorerFile(selectedExplorerDirectory);
-}
-
-async function renderDir(dir: string, container: HTMLElement, depth: number) {
-  const projectId = activeProjectId;
-  const entries = await desktop.list(dir);
-  if (projectId !== activeProjectId) return;
-  const focusedPath =
-    document.activeElement instanceof HTMLElement &&
-    container.contains(document.activeElement)
-      ? document.activeElement.dataset.path
-      : undefined;
-  container.dataset.dir = dir;
-  container.dataset.depth = String(depth);
-  container.replaceChildren(
-    ...entries.map((entry) => {
-      const path = dir && dir !== "." ? `${dir}/${entry.name}` : entry.name;
-      const wrapper = document.createElement("div");
-      const node = document.createElement("div");
-      node.className = "node";
-      node.style.paddingLeft = `${14 + depth * 14}px`;
-      node.dataset.path = path;
-      node.setAttribute("role", "treeitem");
-      node.tabIndex = 0;
-      if (entry.isDir) {
-        node.setAttribute("aria-expanded", "false");
-      }
-      const twisty = document.createElement("span");
-      twisty.className = "twisty";
-      twisty.innerHTML = entry.isDir ? chevronIcon : "";
-      const label = document.createElement("span");
-      label.className = "label";
-      label.textContent = entry.name;
-      const icon = element("span", "icon");
-      icon.innerHTML = entry.isDir
-        ? folderIcon(entry.name, false)
-        : fileIcon(entry.name);
-      node.append(twisty, icon, label);
-      node.title = entry.name;
-      node.onfocus = () => {
-        selectedExplorerDirectory = explorerDirectoryForEntry(
-          path,
-          entry.isDir,
-        );
-      };
-      node.oncontextmenu = (event) => {
-        event.preventDefault();
-        openExplorerContextActions(path, entry.isDir);
-      };
-      wrapper.append(node);
-      if (entry.isDir) {
-        const children = document.createElement("div");
-        children.hidden = true;
-        wrapper.append(children);
-        const show = async (opening: boolean) => {
-          icon.innerHTML = folderIcon(entry.name, opening);
-          node.classList.toggle("open", opening);
-          node.setAttribute("aria-expanded", String(opening));
-          children.hidden = !opening;
-          if (opening) {
-            await renderDir(path, children, depth + 1);
-          }
-        };
-        if (openDirs.has(path)) void show(true);
-        node.onclick = async () => {
-          const opening = Boolean(children.hidden);
-          if (opening) openDirs.add(path);
-          else openDirs.delete(path);
-          watchOpenDirs();
-          await show(opening);
-        };
-      } else {
-        node.onclick = () => void openFile(path);
-      }
-      node.onkeydown = (event) => {
-        if (
-          event.key === "ContextMenu" ||
-          (event.shiftKey && event.key === "F10")
-        ) {
-          event.preventDefault();
-          openExplorerContextActions(path, entry.isDir);
-          return;
-        }
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          node.click();
-        }
-        const expanded = node.getAttribute("aria-expanded");
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          const nodes = [...tree.querySelectorAll<HTMLElement>(".node")].filter(
-            (item) => item.checkVisibility(),
-          );
-          const step = event.key === "ArrowDown" ? 1 : -1;
-          nodes[nodes.indexOf(node) + step]?.focus();
-        } else if (event.key === "ArrowRight" && expanded === "false") {
-          event.preventDefault();
-          node.click();
-        } else if (event.key === "ArrowLeft") {
-          event.preventDefault();
-          if (expanded === "true") node.click();
-          else
-            (container.previousElementSibling as HTMLElement | null)?.focus();
-        }
-      };
-      return wrapper;
-    }),
-  );
-  if (focusedPath !== undefined) {
-    container
-      .querySelector<HTMLElement>(
-        `.node[data-path="${CSS.escape(focusedPath)}"]`,
-      )
-      ?.focus();
-  }
-  // Re-apply the open-file highlight: refresh/project switch rebuild nodes.
   renderTabs();
 }
 
@@ -3427,7 +2999,7 @@ async function switchProject(state: ProjectState) {
     return;
   }
   activeProjectId = state.activeId;
-  openDirs.clear();
+  explorer.clearOpenDirs();
   palette.resetWorkspaceSearch();
   gitWiring.resetGit();
   diagnostics.clearRuntimeProblems();
@@ -3477,9 +3049,9 @@ async function switchProject(state: ProjectState) {
   const branch = byId("branch");
   branch.hidden = !info.branch;
   branch.textContent = info.branch;
-  await renderDir(".", tree, 0);
+  await explorer.renderDir(".", tree, 0);
   if (state.activeId !== activeProjectId) return;
-  watchOpenDirs();
+  explorer.watchOpenDirs();
   void gitWiring.refreshGit();
   if (openPanel === "terminal") terminalPanel.focusTerminal();
   syncChatBounds();
@@ -4833,12 +4405,12 @@ let managedPlansLoading = false;
 async function closeDeletedPlanTab(path: string) {
   const relative = managedPlanRelativePath(path);
   if (!relative) return;
-  const tab = openTabForPath(relative);
+  const tab = explorer.openTabForPath(relative);
   if (!tab?.planPreview) return;
   try {
     await desktop.read(relative);
   } catch {
-    await closeTabEverywhere(tab);
+    await explorer.closeTabEverywhere(tab);
   }
 }
 
@@ -4918,7 +4490,7 @@ function wirePlanPanelBody(
     "[data-plan-delete]",
   )) {
     remove.onclick = () =>
-      void deleteManagedPlan(remove.dataset.planDelete ?? "");
+      void explorer.deleteManagedPlan(remove.dataset.planDelete ?? "");
   }
   const start = body.querySelector<HTMLButtonElement>("[data-plan-start]");
   if (start && state) {
@@ -5273,7 +4845,7 @@ async function init() {
   terminalPanel.wireShellPanel();
   wirePanel();
 diagnostics.installProblemCapture();
-  wireExplorerOperations();
+  explorer.wireExplorerOperations();
   monaco.editor.onDidChangeMarkers(() => {
     if (openPanel === "problems") diagnostics.renderProblems();
   });
@@ -5524,7 +5096,7 @@ diagnostics.installProblemCapture();
         ? tree
         : tree.querySelector<HTMLElement>(`[data-dir="${CSS.escape(dir)}"]`);
     if (container && !container.hidden && container.dataset.depth) {
-      void renderDir(dir, container, Number(container.dataset.depth));
+      void explorer.renderDir(dir, container, Number(container.dataset.depth));
     }
   });
   desktop.onPlanState((state) => {

@@ -133,6 +133,10 @@ test("retention list shows with no current plan, workbench wires open and delete
   assert.match(workbench, /ensureEditorVisible/);
   assert.match(workbench, /Could not open PLAN\.md/);
   assert.match(workbench, /refreshManagedPlans/);
-  assert.match(workbench, /desktop\/planAction"[\s\S]*action: "delete"/);
-  assert.match(workbench, /managedPlanRelativePath/);
+  const explorer = readFileSync(
+    new URL("./explorer.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(explorer, /desktop\/planAction"[\s\S]*action: "delete"/);
+  assert.match(explorer, /managedPlanRelativePath/);
 });
