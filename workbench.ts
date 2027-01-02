@@ -59,6 +59,16 @@ import {
   type WorkspaceSplit,
 } from "./workspaceSplit";
 
+const app = byId<HTMLDivElement>("app");
+const chatSlot = byId("chat-slot");
+const editorHost = byId<HTMLDivElement>("editor");
+const diffHost = byId<HTMLDivElement>("diff-editor");
+const tabsEl = byId<HTMLDivElement>("tabs");
+const reviewBar = byId<HTMLDivElement>("review-bar");
+const tree = byId("tree");
+const panelTabs = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-panel]"),
+);
 const desktop = createHostApi();
 const diagnostics = createDiagnostics({
   desktop,
@@ -352,16 +362,6 @@ void document.fonts
   .load("13px 'JetBrains Mono'")
   .then(() => monaco.editor.remeasureFonts());
 
-const app = byId<HTMLDivElement>("app");
-const chatSlot = byId("chat-slot");
-const editorHost = byId<HTMLDivElement>("editor");
-const diffHost = byId<HTMLDivElement>("diff-editor");
-const tabsEl = byId<HTMLDivElement>("tabs");
-const reviewBar = byId<HTMLDivElement>("review-bar");
-const tree = byId("tree");
-const panelTabs = Array.from(
-  document.querySelectorAll<HTMLButtonElement>("[data-panel]"),
-);
 let split: WorkspaceSplit;
 let activeProjectId: string | null = null;
 let diffEditor: monaco.editor.IStandaloneDiffEditor | undefined;
