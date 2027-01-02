@@ -125,7 +125,7 @@ test("editor.shell.terminalPanel raw PTY terminal", () => {
   assert.ok(index.includes("id=\"terminal-panes\""));
   assert.ok(index.includes("New terminal"));
   assert.ok(index.includes("Kill terminal"));
-  assert.ok(workbench.includes("terminalCreate"));
+  assert.ok(readFileSync("terminalPanel.ts", "utf8").includes("terminalCreate"));
 });
 
 test("editor.shell.logsPanel empty logs with copy and save", () => {

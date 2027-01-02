@@ -616,7 +616,8 @@
       "components": [
         "index.html",
         "workbench.ts",
-        "shellPanelInput.ts"
+        "shellPanelInput.ts",
+        "terminalPanel.ts"
       ],
       "designId": "editor.shell.terminalPanel",
       "domAnchor": "id=\"panel-terminal\"",
